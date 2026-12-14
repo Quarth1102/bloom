@@ -24,6 +24,7 @@
         <p id="stage">Islet · 0 buildings</p>
       </header>
 
+      <!-- Placeholder until the 3D town arrives in step 3 -->
       <div class="scene" aria-hidden="true">
         <div class="dock">
           <span class="post"></span><span class="post"></span><span class="post"></span>
@@ -32,11 +33,21 @@
         <div class="ripple"></div>
       </div>
 
-      <section class="drawer">
-        <p class="hint">Your town starts here.</p>
-        <p class="sub">Add your first habit to lay the first stone.</p>
+      <section class="drawer" id="drawer">
+        <button class="handle" id="handle" aria-label="Expand habit list"></button>
+        <div class="drawer-head">
+          <h2 id="today-label">Today</h2>
+          <button class="add" id="add" aria-label="Add habit">+</button>
+        </div>
+        <div class="drawer-body" id="list"></div>
       </section>
     </main>
+
+    <div class="toast" id="toast" role="status" hidden>
+      <span id="toast-text"></span>
+      <button id="toast-undo" type="button">Undo</button>
+    </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
