@@ -1,0 +1,95 @@
+:root {
+  --sea-top: #6fb3b0;
+  --sea-bottom: #3f8790;
+  --ink: #1f3b40;
+  --cream: #fff8ec;
+  --coral: #e9785b;
+  --wood: #b7835a;
+  --wood-dark: #8a5c3b;
+  font-family: ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif;
+  color: var(--ink);
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+html, body { height: 100%; }
+
+body {
+  background: linear-gradient(var(--sea-top), var(--sea-bottom));
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#app {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+
+.title {
+  text-align: center;
+  padding: 1.5rem 1rem 0;
+  color: var(--cream);
+}
+.title h1 {
+  font-size: 2.4rem;
+  letter-spacing: 0.02em;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.12);
+}
+.title p { opacity: 0.85; font-size: 0.95rem; margin-top: 0.15rem; }
+
+/* Tiny dock waiting for the first habit */
+.scene {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+.dock {
+  position: relative;
+  width: 120px;
+  height: 60px;
+  animation: bob 4s ease-in-out infinite;
+}
+.plank {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 22px;
+  border-radius: 8px;
+  background: var(--wood);
+  box-shadow: 0 6px 0 var(--wood-dark);
+}
+.post {
+  position: absolute;
+  top: 18px;
+  width: 14px;
+  height: 40px;
+  border-radius: 6px;
+  background: var(--wood-dark);
+}
+.post:nth-child(1) { left: 10px; }
+.post:nth-child(2) { left: 53px; }
+.post:nth-child(3) { right: 10px; }
+.ripple {
+  position: absolute;
+  width: 200px;
+  height: 36px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.35);
+  translate: 0 38px;
+  animation: ripple 4s ease-in-out infinite;
+}
+
+@keyframes bob { 50% { transform: translateY(5px); } }
+@keyframes ripple { 50% { transform: scale(1.08); opacity: 0.6; } }
+
+.drawer {
+  background: var(--cream);
+  border-radius: 28px 28px 0 0;
+  padding: 1.6rem 1.5rem calc(2rem + env(safe-area-inset-bottom));
+  text-align: center;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.12);
+}
+.hint { font-size: 1.2rem; font-weight: 700; }
+.sub { opacity: 0.7; margin-top: 0.3rem; }

@@ -145,9 +145,10 @@ Each step ends with something you can open on your phone.
 
 ---
 
-## 9. Open questions
+## 9. Decided defaults
 
-- **Undo:** allow un-checking today's habit (removes the piece that just appeared)? Recommended: yes, today only.
-- **Start screen:** what does a brand-new user see, an empty sea or a single tiny dock waiting for the first habit?
-- **Longer cycles:** v1 has daily and weekly. Add monthly (or quarterly) cycles later, or keep it to two?
-- **Week start:** weeks run Sunday–Saturday to match the day buttons. Prefer Monday?
+- **Undo:** un-checking is allowed for today only, and removes the piece that just appeared.
+- **First launch:** a tiny dock in the water, waiting for the first habit.
+- **Cycles:** daily and weekly in v1; monthly may come later.
+- **Week start:** Sunday, matching the `S M T W T F S` buttons.
+- **Partial logs:** add small details; the log that completes a cycle adds the building.
