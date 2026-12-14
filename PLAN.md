@@ -37,6 +37,9 @@ v1 proves the core loop: **tap → town grows → feels good**. Everything else 
 **Main screen**
 - The 3D town fills the screen.
 - A bottom drawer shows **today's habits** as large tap targets. It's half-open by default and can be pulled up for the full list.
+  - Only habits active today are shown. Weekly habits show while their week is still open.
+  - Repeating habits show progress, like `2 / 3 this week` with a small ring, and each tap adds one log.
+  - Once a cycle's target is met, the habit is marked done for that cycle (extra taps still log but don't count again).
 - The town stage title appears small at the top ("Hamlet · 42 buildings").
 - Camera: drag to rotate around the island and pinch to zoom. No free camera.
 
@@ -44,6 +47,12 @@ v1 proves the core loop: **tap → town grows → feels good**. Everything else 
 - **Name**: "Read"
 - **Cue** (optional): "After I make coffee…" (habit stacking)
 - **Tiny version** (optional): "Read 1 page" (the two-minute rule; still counts as done)
+- **Cycle**: `Daily` or `Weekly` (two-button toggle)
+- **Active days**: seven round buttons, `S M T W T F S`, all on by default. Tap to turn a day off.
+  - Daily habit: only active days count toward the penalty system. Off days are skipped, never missed.
+  - Weekly habit: logs only count on active days (for example, "gym, weekdays only").
+- **Repeat** toggle: off means one log completes the cycle. On reveals a stepper: **"[ 3 ] logs per cycle"** (1–20).
+  - Examples: "Water: 8 per day", "Gym: 3 per week", "Read: 7 per week".
 - Color and building style are **assigned automatically**, with nothing to pick.
 
 Settings live behind one small icon: export/import data, and a list of archived habits.
@@ -52,16 +61,20 @@ Settings live behind one small icon: export/import data, and a list of archived 
 
 ## 4. How the town grows (the rules)
 
-1. **One check-off = one piece.** A piece is either a new small building or one extra floor.
+1. **One log = one piece.** Every tap does something visible:
+   - A **log that doesn't finish the cycle** adds a small detail next to that habit's newest building (a lamp, flower box, tree or bench).
+   - The **log that completes the cycle** adds the real piece: a new small building or one extra floor.
+   - This stops an "8 glasses of water" habit from out-building everything else, while every tap still counts.
 2. **Each habit has a color** (its walls) and **a building style** (its shape family: house, tower, hall, garden), both assigned automatically in rotation when the habit is created.
 3. **Placement is automatic:** the next piece goes in the open spot nearest the town center, next to existing buildings. The island's land grows outward as needed.
-4. **Streak upgrades:**
-   - Streak under 7 days → a **new small building** on the ground.
-   - Streak of 7+ days → an **extra floor** on that habit's most recent building, up to a height limit.
-   - Streak of 30+ days → that building gets a **roof feature** (a spire, clock or flag).
-5. **Missing days never destroys anything.**
-   - Missed 1 day: no change (life happens).
-   - Missed 2+ days in a row ("never miss twice"): that habit's buildings close their shutters and dim slightly, and they reopen on the next check-off.
+4. **Streaks count completed cycles in a row.** Off days are skipped, so a weekday-only habit can keep a streak across weekends.
+   - Daily habits: under 7 → a **new small building**; 7+ → an **extra floor** on that habit's newest building (up to a height limit); 30+ → a **roof feature** (spire, clock or flag).
+   - Weekly habits: under 2 → new building; 2+ weeks → extra floor; 6+ weeks → roof feature.
+5. **The penalty system (missing never destroys anything).**
+   - A cycle is **missed** when it ends without reaching its target: an active day ends for daily habits; the week (Sunday–Saturday) ends for weekly habits.
+   - Missed 1 cycle: no change (life happens).
+   - Missed 2+ cycles in a row ("never miss twice"): that habit's buildings close their shutters and dim slightly. They reopen on the next completed cycle.
+   - Off days and archived habits never count as missed.
 6. **The same history always draws the same town.** Placement uses a fixed random seed, so the town is rebuilt from your log every time the app opens.
 
 **Town stages** (by total pieces): Islet 0 · Hamlet 15 · Village 50 · Town 150 · City 400.
@@ -77,13 +90,19 @@ Stored in `localStorage` under the key **`bloom.v1`**, separate from any older p
   "version": 1,
   "habits": [
     { "id": "h1", "name": "Read", "cue": "After I make coffee", "tiny": "Read 1 page",
-      "color": 3, "style": "tower", "createdAt": "2026-12-14", "archived": false }
+      "cycle": "daily", "days": [1, 2, 3, 4, 5], "target": 1,
+      "color": 3, "style": "tower", "createdAt": "2026-12-14", "archived": false },
+    { "id": "h2", "name": "Gym", "cycle": "weekly", "days": [0, 1, 2, 3, 4, 5, 6], "target": 3,
+      "color": 5, "style": "hall", "createdAt": "2026-12-14", "archived": false }
   ],
   "log": [
-    { "habitId": "h1", "date": "2026-12-14" }
+    { "habitId": "h1", "at": "2026-12-14T08:05" },
+    { "habitId": "h2", "at": "2026-12-14T18:30" }
   ]
 }
 ```
+
+`days` uses 0 = Sunday … 6 = Saturday. `target` is logs per cycle (1 when Repeat is off). Each tap is its own log entry, with a timestamp, so repeats are simply several entries in the same cycle.
 
 Only **what you did and when** is saved. The town is never stored, only redrawn, which keeps saves tiny and impossible to corrupt.
 
@@ -128,6 +147,7 @@ Each step ends with something you can open on your phone.
 
 ## 9. Open questions
 
-- **Habit schedules:** v1 assumes every habit is daily. Do you need "3× a week" habits in v1, or can that wait?
 - **Undo:** allow un-checking today's habit (removes the piece that just appeared)? Recommended: yes, today only.
 - **Start screen:** what does a brand-new user see, an empty sea or a single tiny dock waiting for the first habit?
+- **Longer cycles:** v1 has daily and weekly. Add monthly (or quarterly) cycles later, or keep it to two?
+- **Week start:** weeks run Sunday–Saturday to match the day buttons. Prefer Monday?
