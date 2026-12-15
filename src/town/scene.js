@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildingGeometry, detailGeometry, makePlot, makePaths, makeSapling } from './meshes.js';
+import { buildingGeometry, detailGeometry, landmarkGeometry, makePlot, makeRoads, makeSapling } from './meshes.js';
+import { createAgents } from './agents.js';
 
 // ---------- Day and night ----------
 // White by day, a soft warm tint at dawn and dusk, deep slate at night.
@@ -45,6 +46,8 @@ export function createTown(container) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Shadows are only recalculated when the town itself changes, not for moving people.
+  renderer.shadowMap.autoUpdate = false;
   container.append(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -91,6 +94,7 @@ export function createTown(container) {
   const tempGroup = new THREE.Group(); // pieces mid-animation
   scene.add(landGroup, townGroup, tempGroup);
 
+  const agents = createAgents(scene, materials.body);
   const sapling = makeSapling(materials);
   scene.add(sapling);
   let plotMesh = null;
@@ -126,16 +130,26 @@ export function createTown(container) {
     kick(dur + delay);
   }
 
+  let lastFrame = 0;
   function tick(now) {
-    for (let i = anims.length - 1; i >= 0; i--) {
-      const a = anims[i];
-      const t = Math.min(1, Math.max(0, (now - a.start) / a.dur));
-      if (now >= a.start) a.fn(t);
-      if (t >= 1) anims.splice(i, 1);
+    const busy = anims.length > 0 || now < activeUntil;
+    const living = agents.active() && document.visibilityState === 'visible';
+    // Full speed while something is animating or being touched; a calm 30 fps otherwise.
+    if (busy || now - lastFrame >= 33) {
+      const dt = Math.min(0.1, (now - lastFrame) / 1000);
+      lastFrame = now;
+      for (let i = anims.length - 1; i >= 0; i--) {
+        const a = anims[i];
+        const t = Math.min(1, Math.max(0, (now - a.start) / a.dur));
+        if (now >= a.start) a.fn(t);
+        if (t >= 1) anims.splice(i, 1);
+      }
+      if (living) agents.step(dt, now / 1000);
+      if (anims.length) renderer.shadowMap.needsUpdate = true;
+      controls.update();
+      renderer.render(scene, camera);
     }
-    controls.update();
-    renderer.render(scene, camera);
-    if (anims.length || now < activeUntil) requestAnimationFrame(tick);
+    if (busy || living) requestAnimationFrame(tick);
     else running = false;
   }
 
@@ -167,6 +181,7 @@ export function createTown(container) {
     hemi.color.copy(new THREE.Color('#ffffff').lerp(k.sky, 0.4));
     night = k.night;
     applyLights();
+    renderer.shadowMap.needsUpdate = true;
     kick(50);
     return night >= 0.5;
   }
@@ -174,6 +189,7 @@ export function createTown(container) {
   function glowKey(it) {
     const isNight = night >= 0.5;
     if (it.kind === 'd') return isNight ? 'lampOn' : 'lampOff';
+    if (it.kind === 'c') return isNight ? 'windowLit' : 'windowDark';
     const st = statuses.get(it.habitId) || {};
     return st.shut ? 'shutter' : isNight && st.lit ? 'windowLit' : 'windowDark';
   }
@@ -332,15 +348,18 @@ export function createTown(container) {
       if (!byChunk.has(k)) byChunk.set(k, []);
       byChunk.get(k).push([x, y]);
     }
+    const paved = town.completions >= 50;
+    const has = new Set(town.paths.map((c) => c.join(',')));
+    const mask = ([x, y]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => (has.has(`${x + dx},${y + dy}`) ? 1 : 0)).join('');
     for (const [k, cells] of byChunk) {
-      const sig = cells.map((c) => c.join(',')).sort().join(';');
+      const sig = (paved ? 'P' : 'p') + cells.map((c) => c.join(',') + mask(c)).sort().join(';');
       const ex = landChunks.get(k);
       if (ex?.sig === sig) continue;
       if (ex) {
         ex.mesh.geometry.dispose();
         ex.mesh.removeFromParent();
       }
-      const m = makePaths(cells, materials);
+      const m = makeRoads(cells, has, paved, materials);
       landGroup.add(m);
       landChunks.set(k, { sig, mesh: m });
     }
@@ -419,6 +438,27 @@ export function createTown(container) {
       place(it, ex, !ex, 0, false);
     }
 
+    for (const l of town.landmarks) {
+      seen.add(l.id);
+      const sig = [l.kind, l.x, l.y, l.turns].join('|');
+      const ex = items.get(l.id);
+      if (ex && ex.sig === sig) continue;
+      const it = {
+        id: l.id, kind: 'c', sig, chunk: chunkKey(Math.floor(l.x), Math.floor(l.y)), habitId: null,
+        local: landmarkGeometry(l), world: null, temp: null,
+      };
+      if (doAnimate && !ex) focusAt = { x: l.x, y: l.y };
+      place(it, ex, !ex, 0, false);
+    }
+
+    // People from the start; cars once it's a town; buses once it's a city.
+    const c = town.completions;
+    agents.setRoads(town.buildings.length ? town.paths : [], {
+      person: Math.round(3 + town.population / 22),
+      car: c >= 150 ? Math.round(3 + (c - 150) / 12) : 0,
+      bus: c >= 400 ? Math.round(1 + (c - 400) / 120) : 0,
+    });
+
     for (const [id, it] of items) {
       if (seen.has(id)) continue;
       chunks.get(it.chunk)?.ids.delete(id);
@@ -430,6 +470,7 @@ export function createTown(container) {
     for (const key of dirty) rebuildChunk(key);
     applyLights();
     if (focusAt) focus(focusAt.x, focusAt.y);
+    renderer.shadowMap.needsUpdate = true;
     kick(doAnimate ? 1500 : 50);
   }
 

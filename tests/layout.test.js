@@ -70,14 +70,15 @@ test('partial logs add details, the completing log adds a building', () => {
   assert.equal(t.details.length, 2);
 });
 
-test('buildings never sit on streets or overlap', () => {
-  const habits = [habit(), habit({ id: 'b', color: 1, style: 'tower' })];
-  const t = buildTown({ habits, log: [...days('a', 40), ...days('b', 25)] });
+test('buildings and landmarks never sit on streets or overlap', () => {
+  const habits = [habit(), habit({ id: 'b', color: 1, style: 'tower' }), habit({ id: 'c', color: 2 })];
+  const t = buildTown({ habits, log: [...days('a', 140), ...days('b', 120), ...days('c', 100)] });
   const cells = new Set();
-  for (const b of t.buildings) {
-    assert.ok(!isStreet(b.x, b.y));
-    const k = `${b.x},${b.y}`;
-    assert.ok(!cells.has(k));
+  const lots = [...t.buildings.map((b) => [b.x, b.y]), ...t.landmarks.flatMap((l) => l.cells)];
+  for (const [x, y] of lots) {
+    assert.ok(!isStreet(x, y));
+    const k = `${x},${y}`;
+    assert.ok(!cells.has(k), `overlap at ${k}`);
     cells.add(k);
   }
   for (const d of t.details) assert.ok(isStreet(d.x, d.y));
@@ -91,4 +92,20 @@ test('same history gives the same town', () => {
 test('archived habits keep their buildings', () => {
   const t = buildTown({ habits: [habit({ archived: true })], log: days('a', 3) });
   assert.equal(t.buildings.length, 3);
+});
+
+test('landmarks appear at milestones; parks in between', () => {
+  const habits = ['a', 'b', 'c'].map((id, i) => habit({ id, color: i }));
+  const t = buildTown({ habits, log: ['a', 'b', 'c'].flatMap((id) => days(id, 110)) });
+  const kinds = t.landmarks.map((l) => l.kind);
+  for (const k of ['school', 'plaza', 'market', 'hospital', 'library', 'firestation', 'townhall', 'stadium']) assert.ok(kinds.includes(k), k);
+  assert.ok(kinds.includes('park') && kinds.includes('pond') && kinds.includes('playground'));
+  const stadium = t.landmarks.find((l) => l.kind === 'stadium');
+  assert.equal(stadium.cells.length, 4);
+});
+
+test('population grows with the town', () => {
+  const a = buildTown({ habits: [habit()], log: days('a', 10) });
+  const b = buildTown({ habits: [habit()], log: days('a', 40) });
+  assert.ok(a.population > 0 && b.population > a.population);
 });

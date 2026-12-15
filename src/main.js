@@ -62,9 +62,9 @@ function setNight(isNight) {
 // ---------- Rendering ----------
 function render({ animate = false } = {}) {
   const now = new Date();
-  const { completions } = getTown();
+  const { completions, population } = getTown();
   const stage = STAGES.find(([min]) => completions >= min)[1];
-  $('stage').textContent = `${stage} · ${completions} building${completions === 1 ? '' : 's'}`;
+  $('stage').textContent = `${stage} · pop. ${population.toLocaleString()}`;
   $('today-label').textContent = now.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
   renderList($('list'), state, now);
   drawTown(animate);

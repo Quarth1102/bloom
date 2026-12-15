@@ -83,6 +83,12 @@ Settings live behind one small icon: export/import data, and a list of archived 
 
 **Town stages** (by total pieces): Plot 0 · Hamlet 15 · Village 50 · Town 150 · City 400 · Metropolis 1000.
 
+**Streets:** paving-stone paths in a hamlet; from Village on, asphalt roads with sidewalks, lane dashes and intersections.
+
+**Landmarks (automatic):** school (20), fountain plaza (40), market (65), hospital (100), library (135), fire station (175), town hall (230), stadium (300), museum (420), central park (560), arena (750); a park, pond or playground every 12 completions in between.
+
+**Life:** people walk the sidewalks (more as population grows); cars from Town, buses from City. The header shows population.
+
 **Village → city:** as the town grows, buildings near the center modernize: cottages → flat-roofed townhouses (from Village) → glass high-rises (from Town). The outskirts stay smaller, like a real city.
 
 ---

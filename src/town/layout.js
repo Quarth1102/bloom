@@ -6,6 +6,27 @@ import { parseKey, dateKey, cycleStart, addDays, isActiveDay } from '../schedule
 export const MAX_FLOORS = 4;
 const DETAIL_KINDS = ['tree', 'lamp', 'bench', 'flowers', 'tree', 'bush'];
 
+// Landmarks that appear on their own as the town grows: [completions, kind, size in lots].
+// Size 2 takes a whole block (2×2 lots).
+export const LANDMARKS = [
+  [20, 'school', 1],
+  [40, 'plaza', 1],
+  [65, 'market', 1],
+  [100, 'hospital', 2],
+  [135, 'library', 1],
+  [175, 'firestation', 1],
+  [230, 'townhall', 1],
+  [300, 'stadium', 2],
+  [420, 'museum', 2],
+  [560, 'centralpark', 2],
+  [750, 'arena', 2],
+];
+const PARKS = ['park', 'pond', 'playground'];
+const PARK_EVERY = 12;
+
+// Residents per floor, by era: cottages, townhouses, high-rises.
+const RESIDENTS = [4, 9, 16];
+
 // [completions needed, [high-rise radius, townhouse radius]] as fractions of the town's reach.
 const ERA_RINGS = [
   [1000, [0.6, 0.9]], // metropolis
@@ -69,6 +90,7 @@ export function buildTown(state) {
 
   const buildings = [];
   const details = [];
+  const landmarks = [];
   const occupied = new Set();
   const frontier = new Map(); // empty lot cells next to the town
   const detailSlots = new Map(); // street cell -> details on it
@@ -92,11 +114,7 @@ export function buildTown(state) {
       if (score < bestScore) [best, bestScore] = [[x, y], score];
     }
     const [x, y] = best;
-    const k = key(x, y);
-    occupied.add(k);
-    frontier.delete(k);
-    addFrontier(x, y);
-    for (const [cx, cy] of cellsAround(x, y, 1)) if (isStreet(cx, cy)) nearStreets.add(key(cx, cy));
+    claim([[x, y]]);
     const b = {
       id: `b${buildings.length}`,
       habitId: h.id,
@@ -111,6 +129,55 @@ export function buildTown(state) {
     };
     buildings.push(b);
     return b;
+  }
+
+  // Reserve lots (and the streets around them) for a building or landmark.
+  function claim(cells) {
+    for (const [x, y] of cells) {
+      const k = key(x, y);
+      occupied.add(k);
+      frontier.delete(k);
+    }
+    for (const [x, y] of cells) {
+      addFrontier(x, y);
+      for (const [cx, cy] of cellsAround(x, y, 1)) if (isStreet(cx, cy)) nearStreets.add(key(cx, cy));
+    }
+  }
+
+  const blockLots = (bx, by) => [[3 * bx + 1, 3 * by + 1], [3 * bx + 2, 3 * by + 1], [3 * bx + 1, 3 * by + 2], [3 * bx + 2, 3 * by + 2]];
+  const blockFree = (bx, by) => blockLots(bx, by).every(([x, y]) => !occupied.has(key(x, y)));
+
+  function placeLandmark(kind, size) {
+    const rand = rng(`landmark:${landmarks.length}`);
+    let x;
+    let y;
+    let cells;
+    if (size === 1) {
+      let bestScore = Infinity;
+      for (const [cx, cy] of frontier.values()) {
+        const score = Math.hypot(cx, cy) + rand() * 1.4;
+        if (score < bestScore) [x, y, bestScore] = [cx, cy, score];
+      }
+      cells = [[x, y]];
+    } else {
+      // The free block nearest the center, searching outward ring by ring.
+      let best = null;
+      let bestScore = Infinity;
+      for (let r = 0; r < 40 && !best; r++) {
+        for (let bx = -r; bx <= r; bx++) {
+          for (let by = -r; by <= r; by++) {
+            if (Math.max(Math.abs(bx), Math.abs(by)) !== r || !blockFree(bx, by)) continue;
+            const score = Math.hypot(3 * bx + 1.5, 3 * by + 1.5) + rand() * 2;
+            if (score < bestScore) [best, bestScore] = [[bx, by], score];
+          }
+        }
+      }
+      const [bx, by] = best;
+      cells = blockLots(bx, by);
+      [x, y] = [3 * bx + 1.5, 3 * by + 1.5];
+    }
+    claim(cells);
+    landmarks.push({ id: `c${landmarks.length}`, kind, size, x, y, cells, turns: size === 1 ? doorTurns(x, y, rand) : Math.floor(rand() * 4) });
   }
 
   function placeDetail(h, anchor, rand) {
@@ -132,14 +199,19 @@ export function buildTown(state) {
         const k = key(x, y);
         const slot = detailSlots.get(k) || 0;
         detailSlots.set(k, slot + 1);
-        const corner = slot === 0 ? -1 : 1;
+        // Sit on the sidewalk, beside the road rather than on it.
+        const side = (slot === 0 ? -1 : 1) * (0.37 + rand() * 0.04);
+        const along = (rand() - 0.5) * 0.6;
+        const vertical = mod(x, 3) === 0 && mod(y, 3) !== 0;
+        const horizontal = mod(y, 3) === 0 && mod(x, 3) !== 0;
+        const [ox, oy] = vertical ? [side, along] : horizontal ? [along, side] : [side, (rand() < 0.5 ? -1 : 1) * 0.38];
         details.push({
           id: `d${details.length}`,
           habitId: h.id,
           x,
           y,
-          ox: corner * (0.28 + rand() * 0.08),
-          oy: (rand() - 0.5) * 0.6,
+          ox,
+          oy,
           rot: rand() * Math.PI * 2,
           kind: DETAIL_KINDS[Math.floor(rand() * DETAIL_KINDS.length)],
           color: h.color,
@@ -178,6 +250,11 @@ export function buildTown(state) {
     if (b && st.streak >= featureAt && b.floors >= 2 && !b.feature) b.feature = true;
     else if (b && st.streak >= floorAt && b.floors < MAX_FLOORS) b.floors++;
     else st.newest = placeBuilding(h, rand);
+
+    // Milestones add landmarks; parks are sprinkled in between.
+    const landmark = LANDMARKS.find(([n]) => n === completions);
+    if (landmark) placeLandmark(landmark[1], landmark[2]);
+    else if (completions % PARK_EVERY === 0) placeLandmark(PARKS[(completions / PARK_EVERY) % PARKS.length], 1);
   }
 
   // Village → town → city: as the town grows, buildings near the center
@@ -195,8 +272,13 @@ export function buildTown(state) {
   for (const dt of details) paths.set(key(dt.x, dt.y), [dt.x, dt.y]);
 
   // The plot is a square that grows in whole blocks as the town spreads.
-  const reach = Math.max(0, ...buildings.map((b) => Math.max(Math.abs(b.x), Math.abs(b.y))));
+  const reach = Math.max(0, ...[...occupied].map((k) => Math.max(...k.split(',').map((n) => Math.abs(+n)))));
   const plot = Math.max(3, Math.ceil((reach + 2) / 3) * 3);
 
-  return { buildings, details, paths: [...paths.values()], plot, completions };
+  const population = buildings.reduce((n, b) => {
+    const floors = b.era === 2 ? b.floors * 2 + 4 : b.era === 1 ? b.floors + 1 : b.floors;
+    return n + floors * RESIDENTS[b.era];
+  }, 0);
+
+  return { buildings, details, landmarks, paths: [...paths.values()], plot, completions, population };
 }

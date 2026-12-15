@@ -4,17 +4,17 @@ import { dateKey, localStamp } from './schedule.js';
 
 // Wall colors, assigned in rotation. Index is stored, so the palette can be retuned later.
 export const PALETTE = [
-  '#f4a78b', // coral
-  '#8fd3c1', // mint
-  '#ffd36b', // butter
-  '#9cc3f0', // sky
-  '#c9a7e8', // lilac
-  '#f7b6c9', // pink
-  '#b5dd8a', // lime
-  '#f9c38a', // apricot
-  '#a3e0e6', // aqua
-  '#e6d3a3', // sand
-];
+  '#ff8a65', // coral
+  '#3fcf9e', // mint
+  '#ffcf33', // sunflower
+  '#56a8ff', // sky
+  '#a87bff', // violet
+  '#ff6fae', // pink
+  '#8bd94a', // lime
+  '#ffa23d', // tangerine
+  '#2fcbe0', // aqua
+  '#f2bb5c', // honey
+]
 
 export const STYLES = ['house', 'tower', 'hall', 'garden'];
 
