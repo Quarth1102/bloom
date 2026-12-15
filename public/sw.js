@@ -2,7 +2,7 @@
 // Built files in /assets/ have fingerprinted names, so they are served cache first.
 // Everything else (the page, manifest, icons) is network first, so updates always
 // show up, with the cache as an offline fallback.
-const CACHE = 'bloom-cache-v5';
+const CACHE = 'bloom-cache-v6';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './manifest.webmanifest'])));

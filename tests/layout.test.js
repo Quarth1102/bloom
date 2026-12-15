@@ -14,10 +14,30 @@ const days = (id, n, start = 0) =>
     return { habitId: id, at: `${s}T09:00` };
   });
 
-test('empty town has a starting islet and nothing built', () => {
+test('empty town is a bare plot with no paths', () => {
   const t = buildTown({ habits: [], log: [] });
   assert.equal(t.buildings.length, 0);
-  assert.equal(t.land.length, 9);
+  assert.equal(t.paths.length, 0);
+  assert.equal(t.plot, 3);
+});
+
+test('plot grows in whole blocks and always contains the town', () => {
+  const t = buildTown({ habits: [habit()], log: days('a', 200) });
+  assert.equal(t.plot % 3, 0);
+  for (const b of t.buildings) assert.ok(Math.abs(b.x) < t.plot && Math.abs(b.y) < t.plot);
+});
+
+test('village stays cottages; a city grows high-rises at its center', () => {
+  const small = buildTown({ habits: [habit()], log: days('a', 20) });
+  assert.ok(small.buildings.every((b) => b.era === 0));
+  const habits = ['a', 'b', 'c'].map((id, i) => habit({ id, color: i }));
+  const big = buildTown({ habits, log: ['a', 'b', 'c'].flatMap((id) => days(id, 150)) });
+  assert.ok(big.completions >= 400);
+  const eras = big.buildings.map((b) => b.era);
+  assert.ok(eras.includes(2) && eras.includes(1) && eras.includes(0));
+  const inner = big.buildings.filter((b) => b.era === 2).map((b) => Math.hypot(b.x, b.y));
+  const outer = big.buildings.filter((b) => b.era === 0).map((b) => Math.hypot(b.x, b.y));
+  assert.ok(Math.max(...inner) < Math.min(...outer));
 });
 
 test('first 6 days build 6 houses, day 7 adds a floor', () => {

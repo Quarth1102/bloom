@@ -110,6 +110,8 @@ function faceWindows(face, w, d, count) {
  * Returns local geometries { body, glow } (glow = windows) and the placement matrix.
  */
 export function buildingGeometry(b, { shut }) {
+  if (b.era === 2) return highRiseGeometry(b, { shut });
+  if (b.era === 1) return townhouseGeometry(b, { shut });
   const s = STYLE[b.style] || STYLE.house;
   const { w, d, fh } = s;
   let wall = new THREE.Color(PALETTE[b.color] || PALETTE[0]);
@@ -216,53 +218,111 @@ export function detailGeometry(dt) {
   };
 }
 
-// ---------- Land ----------
-const LAND = {
-  street: '#ece2cf',
-  lot: '#e2d6bf',
-  grass: '#bfe0a0',
-  sand: '#f3e3c3',
-  cliff: '#c4b59a',
-};
-
-// cells: the tiles to build; has: every land cell in the town (for finding edges).
-export function makeLand(cells, has, occupied, isStreet, materials) {
-  const top = [];
-  const under = [];
-  const foam = [];
-  const tile = rbox(0.98, 0.3, 0.98, 0.07);
-  const cliff = rbox(1.02, 0.5, 1.02, 0.08);
-  const halo = cached('halo', () => new THREE.BoxGeometry(1.5, 0.02, 1.5));
-  for (const [x, y] of cells) {
-    const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !has.has(`${x + dx},${y + dy}`));
-    let color = LAND.grass;
-    if (occupied.has(`${x},${y}`)) color = LAND.lot;
-    else if (edge) color = LAND.sand;
-    else if (isStreet(x, y)) color = LAND.street;
-    top.push(part(tile, color, mat4(x, -0.15, y)));
-    under.push(part(cliff, LAND.cliff, mat4(x, -0.48, y)));
-    if (edge) foam.push(part(halo, '#ffffff', mat4(x, -0.29, y)));
-  }
-  const group = new THREE.Group();
-  const t = mesh(top, materials.body, { shadow: false });
-  const u = mesh(under, materials.body, { shadow: false });
-  group.add(t, u);
-  if (foam.length) {
-    const f = new THREE.Mesh(mergeGeometries(foam), materials.foam);
-    group.add(f);
-  }
-  return group;
+// ---------- Townhouse (era 1): flat roof, parapet, awning ----------
+function wallColor(b, shut) {
+  const c = new THREE.Color(PALETTE[b.color] || PALETTE[0]);
+  return shut ? c.lerp(GREY, 0.45) : c;
 }
 
-// ---------- Dock (shown before the first building) ----------
-export function makeDock(materials) {
+function townhouseGeometry(b, { shut }) {
+  const w = b.style === 'tower' ? 0.66 : 0.84;
+  const d = 0.8;
+  const fh = 0.4;
+  const floors = b.floors + 1;
+  const wall = wallColor(b, shut);
+  const trim = wall.clone().multiplyScalar(0.84);
   const body = [];
-  for (let i = 0; i < 4; i++) {
-    body.push(part(rbox(0.5, 0.05, 0.16, 0.02), '#b7835a', mat4(0, 0.03, 1.55 + i * 0.19)));
+  const glow = [];
+  const base = 0.06;
+  const top = base + fh * floors;
+  body.push(part(rbox(w + 0.08, 0.08, d + 0.08, 0.03), STONE, mat4(0, 0.04, 0)));
+  body.push(part(rbox(w, fh * floors, d, 0.04), wall, mat4(0, base + (fh * floors) / 2, 0)));
+  for (let f = 1; f < floors; f++) body.push(part(rbox(w + 0.03, 0.03, d + 0.03, 0.01), trim, mat4(0, base + fh * f, 0)));
+  // parapet roof
+  body.push(part(rbox(w + 0.07, 0.07, d + 0.07, 0.02), STONE, mat4(0, top + 0.035, 0)));
+  body.push(part(rbox(w - 0.08, 0.04, d - 0.08, 0.01), '#b9b2a6', mat4(0, top + 0.07, 0)));
+  // door + awning
+  body.push(part(rbox(0.16, 0.25, 0.04, 0.02), WOOD, mat4(0, base + 0.125, d / 2 + 0.01)));
+  body.push(part(rbox(0.3, 0.03, 0.12, 0.01), trim, mat4(0, base + 0.29, d / 2 + 0.06)));
+  const win = rbox(0.12, 0.2, 0.03, 0.015);
+  for (let f = 0; f < floors; f++) {
+    const y = base + fh * f + fh * 0.55;
+    for (let face = 0; face < 4; face++) {
+      const span = face % 2 === 0 ? w : d;
+      const n = f === 0 && face === 0 ? 0 : span > 0.7 ? 2 : 1;
+      for (const [x, z, ry] of faceWindows(face, w, d, n)) glow.push(part(win, '#ffffff', mat4(x, y, z, ry)));
+    }
   }
-  for (const [x, z] of [[-0.2, 1.6], [0.2, 1.6], [-0.2, 2.1], [0.2, 2.1]]) {
-    body.push(part(cyl(0.04, 0.04, 0.5, 6), WOOD, mat4(x, -0.2, z)));
+  if (b.feature) {
+    body.push(part(cyl(0.012, 0.012, 0.34, 4), '#5b4a3f', mat4(w * 0.3, top + 0.24, -d * 0.3)));
+    body.push(part(rbox(0.16, 0.1, 0.012, 0.005), trim, mat4(w * 0.3 + 0.08, top + 0.34, -d * 0.3)));
+    body.push(part(cyl(0.09, 0.09, 0.14, 10), '#9a8a78', mat4(-w * 0.2, top + 0.17, d * 0.1)));
+    body.push(part(cone(0.1, 0.06, 10), '#7d6f60', mat4(-w * 0.2, top + 0.27, d * 0.1)));
   }
+  return { body: mergeGeometries(body), glow: mergeGeometries(glow), matrix: mat4(b.x, 0, b.y, (b.turns * Math.PI) / 2) };
+}
+
+// ---------- High-rise (era 2): podium, glass bands, setback roof ----------
+function highRiseGeometry(b, { shut }) {
+  const slim = b.style === 'tower' || b.style === 'garden';
+  const w = slim ? 0.62 : 0.76;
+  const d = slim ? 0.62 : 0.72;
+  const fh = 0.3;
+  const floors = b.floors * 2 + 4;
+  const wall = wallColor(b, shut).lerp(new THREE.Color('#ffffff'), 0.3);
+  const body = [];
+  const glow = [];
+  const podium = 0.26;
+  const top = podium + fh * floors;
+  body.push(part(rbox(w + 0.14, podium, d + 0.14, 0.04), '#cfc8bc', mat4(0, podium / 2, 0)));
+  body.push(part(rbox(w, fh * floors, d, 0.05), wall, mat4(0, podium + (fh * floors) / 2, 0)));
+  // glass entrance
+  glow.push(part(rbox(0.3, 0.18, 0.03, 0.01), '#ffffff', mat4(0, 0.1, (d + 0.14) / 2 + 0.005)));
+  // a band of glass around every floor
+  const bandW = rbox(w * 0.86, fh * 0.48, 0.025, 0.01);
+  const bandD = rbox(d * 0.86, fh * 0.48, 0.025, 0.01);
+  for (let f = 0; f < floors; f++) {
+    const y = podium + fh * f + fh * 0.52;
+    glow.push(part(bandW, '#ffffff', mat4(0, y, d / 2 + 0.01)));
+    glow.push(part(bandW, '#ffffff', mat4(0, y, -d / 2 - 0.01, Math.PI)));
+    glow.push(part(bandD, '#ffffff', mat4(w / 2 + 0.01, y, 0, Math.PI / 2)));
+    glow.push(part(bandD, '#ffffff', mat4(-w / 2 - 0.01, y, 0, -Math.PI / 2)));
+  }
+  // setback crown
+  body.push(part(rbox(w * 0.7, 0.22, d * 0.7, 0.04), wall.clone().multiplyScalar(0.92), mat4(0, top + 0.11, 0)));
+  body.push(part(rbox(w * 0.4, 0.12, d * 0.4, 0.03), '#b9b2a6', mat4(0, top + 0.28, 0)));
+  if (b.feature) {
+    body.push(part(cyl(0.012, 0.03, 0.7, 6), '#8d8a86', mat4(0, top + 0.69, 0)));
+    body.push(part(sphere(0.035, 8, 6), '#ff7a5c', mat4(0, top + 1.05, 0)));
+  }
+  return { body: mergeGeometries(body), glow: mergeGeometries(glow), matrix: mat4(b.x, 0, b.y, (b.turns * Math.PI) / 2) };
+}
+
+// ---------- The plot: a floating slab of grass and soil ----------
+export function makePlot(size, materials) {
+  const span = size * 2 + 1;
+  const body = [];
+  body.push(part(rbox(span, 0.16, span, 0.08), '#b9dc95', mat4(0, -0.08, 0)));
+  body.push(part(rbox(span - 0.04, 0.42, span - 0.04, 0.06), '#b48c69', mat4(0, -0.36, 0)));
+  body.push(part(rbox(span - 0.1, 0.22, span - 0.1, 0.06), '#93704f', mat4(0, -0.66, 0)));
+  const m = mesh(body, materials.body);
+  m.castShadow = true;
+  return m;
+}
+
+// Paths: pale paving that appears next to buildings.
+export function makePaths(cells, materials) {
+  const tile = rbox(0.94, 0.04, 0.94, 0.02);
+  const parts = cells.map(([x, y]) => part(tile, '#ece4d6', mat4(x, 0.005, y)));
+  return mesh(parts, materials.body, { shadow: false });
+}
+
+// A lone sapling on the empty plot, waiting for the first habit.
+export function makeSapling(materials) {
+  const body = [];
+  body.push(part(cyl(0.02, 0.03, 0.22, 6), WOOD, mat4(0, 0.11, 0)));
+  body.push(part(ico(0.12, 1), GREENS[0], mat4(0, 0.28, 0)));
+  body.push(part(ico(0.08, 1), GREENS[1], mat4(0.08, 0.22, 0.04)));
   return mesh(body, materials.body);
 }
 

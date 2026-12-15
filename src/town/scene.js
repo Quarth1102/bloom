@@ -3,21 +3,21 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildingGeometry, detailGeometry, makeLand, makeDock, makeBird } from './meshes.js';
-import { isStreet } from './layout.js';
+import { buildingGeometry, detailGeometry, makePlot, makePaths, makeSapling } from './meshes.js';
 
 // ---------- Day and night ----------
-// [hour, sky, water, sunColor, sunIntensity, hemiIntensity, night (0–1)]
+// White by day, a soft warm tint at dawn and dusk, deep slate at night.
+// [hour, background, shadowOpacity, sunColor, sunIntensity, hemiIntensity, night (0–1)]
 const SKY = [
-  [0, '#1f2d4d', '#24445a', '#9fb4ff', 0.35, 0.55, 1],
-  [5.5, '#1f2d4d', '#24445a', '#9fb4ff', 0.35, 0.55, 1],
-  [6.5, '#f3bfa2', '#5c97a0', '#ffc89a', 1.5, 0.95, 0.4],
-  [8, '#b4dfe0', '#5fa9a8', '#fff3e0', 2.5, 1.25, 0],
-  [17, '#b4dfe0', '#5fa9a8', '#fff3e0', 2.5, 1.25, 0],
-  [18.5, '#f2ab8d', '#5a95a0', '#ff9e6e', 1.4, 0.95, 0.35],
-  [19.7, '#5d6194', '#35566c', '#c4a3ff', 0.6, 0.7, 0.8],
-  [21, '#1f2d4d', '#24445a', '#9fb4ff', 0.35, 0.55, 1],
-  [24, '#1f2d4d', '#24445a', '#9fb4ff', 0.35, 0.55, 1],
+  [0, '#1e2330', 0.25, '#9fb4ff', 0.35, 0.55, 1],
+  [5.5, '#1e2330', 0.25, '#9fb4ff', 0.35, 0.55, 1],
+  [6.5, '#f7eee8', 0.12, '#ffd2b0', 1.6, 1.0, 0.4],
+  [8, '#ffffff', 0.14, '#fff6ea', 2.4, 1.3, 0],
+  [17, '#ffffff', 0.14, '#fff6ea', 2.4, 1.3, 0],
+  [18.5, '#f6ece6', 0.12, '#ffb08a', 1.5, 1.0, 0.35],
+  [19.7, '#5a5d78', 0.2, '#c4a3ff', 0.6, 0.7, 0.8],
+  [21, '#1e2330', 0.25, '#9fb4ff', 0.35, 0.55, 1],
+  [24, '#1e2330', 0.25, '#9fb4ff', 0.35, 0.55, 1],
 ];
 
 function skyAt(date) {
@@ -29,7 +29,7 @@ function skyAt(date) {
   const t = h1 === h0 ? 0 : (h - h0) / (h1 - h0);
   const mix = (a, b) => new THREE.Color(a).lerp(new THREE.Color(b), t);
   const lerp = (a, b) => a + (b - a) * t;
-  return { sky: mix(s0, s1), water: mix(w0, w1), sun: mix(c0, c1), sunI: lerp(si0, si1), hemiI: lerp(hi0, hi1), night: lerp(n0, n1) };
+  return { sky: mix(s0, s1), shadow: lerp(w0, w1), sun: mix(c0, c1), sunI: lerp(si0, si1), hemiI: lerp(hi0, hi1), night: lerp(n0, n1) };
 }
 
 // ---------- Easing ----------
@@ -48,7 +48,6 @@ export function createTown(container) {
   container.append(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#b4dfe0', 20, 70);
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 300);
   camera.position.set(9, 9, 11);
 
@@ -78,32 +77,31 @@ export function createTown(container) {
     shutter: new THREE.MeshStandardMaterial({ color: '#a77654', roughness: 0.9 }),
     lampOff: new THREE.MeshStandardMaterial({ color: '#f4efe2', roughness: 0.4 }),
     lampOn: new THREE.MeshStandardMaterial({ color: '#fff0c8', emissive: '#ffd27a', emissiveIntensity: 2 }),
-    foam: new THREE.MeshBasicMaterial({ color: '#8fcac4' }),
   };
 
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#5fa9a8', roughness: 0.4 }));
-  water.rotation.x = -Math.PI / 2;
-  water.position.y = -0.3;
-  water.receiveShadow = true;
-  scene.add(water);
+  // An invisible floor under the plot that only catches its shadow.
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.14 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -1.3;
+  floor.receiveShadow = true;
+  scene.add(floor);
 
   const landGroup = new THREE.Group();
   const townGroup = new THREE.Group(); // merged chunks
   const tempGroup = new THREE.Group(); // pieces mid-animation
   scene.add(landGroup, townGroup, tempGroup);
 
-  const dock = makeDock(materials);
-  scene.add(dock);
-
-  const birds = [0, 1, 2].map(() => makeBird(materials));
-  scene.add(...birds);
+  const sapling = makeSapling(materials);
+  scene.add(sapling);
+  let plotMesh = null;
+  let plotSize = 0;
 
   // Every building and detail is an "item". Items are merged into chunks of
   // CHUNK×CHUNK cells, so a big town is a few hundred draw calls, not thousands.
   const CHUNK = 6;
   const items = new Map(); // id -> { id, kind, sig, chunk, habitId, local, world, floors, feature, temp }
   const chunks = new Map(); // key -> { group, ids, body, glows, glowSig }
-  const landChunks = new Map(); // chunk key -> { sig, group }
+  const landChunks = new Map(); // chunk key -> { sig, mesh } for paths
   let radius = 2;
   let framed = false;
   let night = 0;
@@ -135,14 +133,6 @@ export function createTown(container) {
       if (now >= a.start) a.fn(t);
       if (t >= 1) anims.splice(i, 1);
     }
-    const s = now / 1000;
-    birds.forEach((b, i) => {
-      const r = radius + 1.8 + i * 0.5;
-      const a = s * (0.25 + i * 0.04) + i * 2.1;
-      b.position.set(Math.cos(a) * r, 2.6 + i * 0.35 + Math.sin(s * 1.3 + i) * 0.12, Math.sin(a) * r);
-      b.rotation.y = -a;
-      b.scale.y = 1 + Math.sin(s * 9 + i) * 0.5; // flap
-    });
     controls.update();
     renderer.render(scene, camera);
     if (anims.length || now < activeUntil) requestAnimationFrame(tick);
@@ -159,7 +149,7 @@ export function createTown(container) {
     const h = container.clientHeight || 1;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // Shift the picture up so the island sits above the habit drawer.
+    // Shift the picture up so the plot sits above the habit drawer.
     camera.setViewOffset(w, h, 0, insetBottom * 0.42, w, h);
     camera.updateProjectionMatrix();
     kick(50);
@@ -170,9 +160,7 @@ export function createTown(container) {
   function setTime(date = new Date()) {
     const k = skyAt(date);
     scene.background = k.sky;
-    scene.fog.color.copy(k.sky);
-    water.material.color.copy(k.water);
-    materials.foam.color.copy(k.water.clone().lerp(new THREE.Color('#ffffff'), 0.25));
+    floor.material.opacity = k.shadow;
     sun.color.copy(k.sun);
     sun.intensity = k.sunI;
     hemi.intensity = k.hemiI;
@@ -197,13 +185,11 @@ export function createTown(container) {
 
   // ---------- Camera ----------
   function frame(r, instant) {
-    // Fit the whole island across the screen width (the tight side on a phone).
+    // Fit the whole plot across the screen width (the tight side on a phone).
     const vTan = Math.tan((camera.fov * Math.PI) / 360);
     const hTan = vTan * Math.min(1, camera.aspect);
-    const dist = Math.min(140, Math.max(8, (r * 0.92 + 1.2) / hTan));
+    const dist = Math.min(320, Math.max(8, (r * 0.92 + 1.2) / hTan));
     controls.maxDistance = dist * 1.5;
-    scene.fog.near = dist * 0.9;
-    scene.fog.far = dist * 2.6;
     camera.far = dist * 4;
     camera.updateProjectionMatrix();
     const dir = camera.position.clone().sub(controls.target).normalize();
@@ -327,43 +313,44 @@ export function createTown(container) {
     let focusAt = null;
     const dirty = new Set();
 
-    // Land and the starting dock (chunked: only patches that changed are rebuilt)
-    const occupied = new Set(town.buildings.map((b) => `${b.x},${b.y}`));
-    const has = new Set(town.land.map(([x, y]) => `${x},${y}`));
+    // The plot (grows in whole blocks) and the paths on it (chunked)
+    if (town.plot !== plotSize) {
+      plotSize = town.plot;
+      if (plotMesh) {
+        plotMesh.geometry.dispose();
+        plotMesh.removeFromParent();
+      }
+      plotMesh = makePlot(plotSize, materials);
+      landGroup.add(plotMesh);
+      radius = (plotSize + 0.5) * 1.6; // half the diagonal, so the corners stay in view
+      frame(radius, !framed);
+      framed = true;
+    }
     const byChunk = new Map();
-    for (const [x, y] of town.land) {
+    for (const [x, y] of town.paths) {
       const k = chunkKey(x, y);
       if (!byChunk.has(k)) byChunk.set(k, []);
       byChunk.get(k).push([x, y]);
     }
-    const n4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     for (const [k, cells] of byChunk) {
-      const sig = cells
-        .map(([x, y]) => `${x},${y}${occupied.has(`${x},${y}`) ? 'o' : ''}${n4.every(([dx, dy]) => has.has(`${x + dx},${y + dy}`)) ? '' : 'e'}`)
-        .join(';');
+      const sig = cells.map((c) => c.join(',')).sort().join(';');
       const ex = landChunks.get(k);
       if (ex?.sig === sig) continue;
       if (ex) {
-        ex.group.traverse((o) => o.geometry?.dispose());
-        ex.group.removeFromParent();
+        ex.mesh.geometry.dispose();
+        ex.mesh.removeFromParent();
       }
-      const group = makeLand(cells, has, occupied, isStreet, materials);
-      landGroup.add(group);
-      landChunks.set(k, { sig, group });
+      const m = makePaths(cells, materials);
+      landGroup.add(m);
+      landChunks.set(k, { sig, mesh: m });
     }
     for (const [k, ex] of landChunks) {
       if (byChunk.has(k)) continue;
-      ex.group.traverse((o) => o.geometry?.dispose());
-      ex.group.removeFromParent();
+      ex.mesh.geometry.dispose();
+      ex.mesh.removeFromParent();
       landChunks.delete(k);
     }
-    const r = Math.max(2, ...town.land.map(([x, y]) => Math.hypot(x, y)));
-    if (!framed || Math.abs(r - radius) > 0.5) {
-      radius = r;
-      frame(radius, !framed);
-      framed = true;
-    }
-    dock.visible = town.buildings.length === 0;
+    sapling.visible = town.buildings.length === 0;
 
     const seen = new Set();
     const place = (it, ex, popIn, grewFrom, bounce) => {
@@ -404,16 +391,17 @@ export function createTown(container) {
     for (const b of town.buildings) {
       seen.add(b.id);
       const shut = !!statuses.get(b.habitId)?.shut;
-      const sig = [b.x, b.y, b.turns, b.style, b.color, b.floors, b.feature, b.variant, shut].join('|');
+      const sig = [b.x, b.y, b.turns, b.style, b.color, b.floors, b.feature, b.variant, b.era, shut].join('|');
       const ex = items.get(b.id);
       if (ex && ex.sig === sig) continue;
       const it = {
         id: b.id, kind: 'b', sig, chunk: chunkKey(b.x, b.y), habitId: b.habitId,
-        local: buildingGeometry(b, { shut }), world: null, floors: b.floors, feature: b.feature, temp: null,
+        local: buildingGeometry(b, { shut }), world: null, floors: b.floors, feature: b.feature, era: b.era, temp: null,
       };
       const popIn = !ex;
-      const grewFrom = ex && b.floors > ex.floors ? ex.floors / b.floors : 0;
-      const bounce = ex && b.feature && !ex.feature;
+      const sameEra = ex && ex.era === b.era;
+      const grewFrom = sameEra && b.floors > ex.floors ? ex.floors / b.floors : 0;
+      const bounce = ex && ((b.feature && !ex.feature) || b.era > ex.era); // upgrades bounce
       if (doAnimate && (popIn || grewFrom || bounce)) focusAt = b;
       place(it, ex, popIn, grewFrom, bounce);
     }

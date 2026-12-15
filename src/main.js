@@ -16,11 +16,12 @@ function getTown() {
 }
 
 const STAGES = [
+  [1000, 'Metropolis'],
   [400, 'City'],
   [150, 'Town'],
   [50, 'Village'],
   [15, 'Hamlet'],
-  [0, 'Islet'],
+  [0, 'Plot'],
 ];
 
 // ---------- 3D town (loaded separately so the habit list appears instantly) ----------

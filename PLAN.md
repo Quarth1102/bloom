@@ -1,6 +1,6 @@
 # Bloom — v1 Plan
 
-> A habit tracker where every habit you complete grows one shared 3D island town.
+> A habit tracker where every habit you complete grows one shared 3D town, from an empty plot to a city.
 > You never choose what gets built. You just show up, and the town grows.
 
 Inspired by *Atomic Habits*: make it **obvious** (the town shows your consistency at a glance), **attractive** (a cozy, colorful toy town), **easy** (one tap per habit), and **satisfying** (a building pops up every time).
@@ -16,11 +16,11 @@ All of v1 (§8 steps 1–6) is built and deployed, ready for hands-on testing be
 | Feature | What it does |
 |---|---|
 | **Habits** | Create, edit and archive habits. One tap marks a habit done for today. |
-| **The town** | A 3D island in calm water. Every check-off adds one building piece. |
+| **The town** | A plot of land floating on a white background. Every check-off adds one building piece. |
 | **Growth moment** | On check-off, the camera drifts to the new spot and a building pops up with a small bounce. |
 | **Streak upgrades** | Consistent habits build taller instead of wider (see §4). |
 | **Day and night** | The sky follows your real clock. At night, windows light up for habits done today. |
-| **Town stages** | A title that grows with the town: Islet → Hamlet → Village → Town → City. |
+| **Town stages** | A title that grows with the town: Plot → Hamlet → Village → Town → City → Metropolis. |
 | **Backup** | Export or import your data as a file, so nothing is ever lost. |
 | **Phone app** | Installable from the browser to the home screen (PWA) and works offline. |
 
@@ -45,7 +45,7 @@ v1 proves the core loop: **tap → town grows → feels good**. Everything else 
   - Repeating habits show progress, like `2 / 3 this week` with a small ring, and each tap adds one log.
   - Once a cycle's target is met, the habit is marked done for that cycle (extra taps still log but don't count again).
 - The town stage title appears small at the top ("Hamlet · 42 buildings").
-- Camera: drag to rotate around the island and pinch to zoom. No free camera.
+- Camera: drag to rotate around the town and pinch to zoom. No free camera.
 
 **Habit sheet** (add or edit)
 - **Name**: "Read"
@@ -70,7 +70,7 @@ Settings live behind one small icon: export/import data, and a list of archived 
    - The **log that completes the cycle** adds the real piece: a new small building or one extra floor.
    - This stops an "8 glasses of water" habit from out-building everything else, while every tap still counts.
 2. **Each habit has a color** (its walls) and **a building style** (its shape family: house, tower, hall, garden), both assigned automatically in rotation when the habit is created.
-3. **Placement is automatic:** the next piece goes in the open spot nearest the town center, next to existing buildings. The island's land grows outward as needed.
+3. **Placement is automatic:** the next piece goes in the open spot nearest the town center, next to existing buildings. The plot grows outward in whole blocks as needed.
 4. **Streaks count completed cycles in a row.** Off days are skipped, so a weekday-only habit can keep a streak across weekends.
    - Daily habits: under 7 → a **new small building**; 7+ → an **extra floor** on that habit's newest building (up to a height limit); 30+ → a **roof feature** (spire, clock or flag).
    - Weekly habits: under 2 → new building; 2+ weeks → extra floor; 6+ weeks → roof feature.
@@ -81,7 +81,9 @@ Settings live behind one small icon: export/import data, and a list of archived 
    - Off days and archived habits never count as missed.
 6. **The same history always draws the same town.** Placement uses a fixed random seed, so the town is rebuilt from your log every time the app opens.
 
-**Town stages** (by total pieces): Islet 0 · Hamlet 15 · Village 50 · Town 150 · City 400.
+**Town stages** (by total pieces): Plot 0 · Hamlet 15 · Village 50 · Town 150 · City 400 · Metropolis 1000.
+
+**Village → city:** as the town grows, buildings near the center modernize: cottages → flat-roofed townhouses (from Village) → glass high-rises (from Town). The outskirts stay smaller, like a real city.
 
 ---
 
@@ -131,7 +133,7 @@ Only **what you did and when** is saved. The town is never stored, only redrawn,
 Playful, bubbly, toy-like, and Bloom's own look:
 - Chunky shapes with slightly rounded edges.
 - Soft pastel walls with warm terracotta or coral roofs.
-- A calm teal sea, soft light and gentle shadows.
+- A clean white background; the town sits on a floating plot of grass and layered soil with a soft shadow beneath.
 - A few small signs of life: birds circling, a soft bob in the water.
 
 ---
@@ -140,7 +142,7 @@ Playful, bubbly, toy-like, and Bloom's own look:
 
 1. **Skeleton:** Vite project, Pages deploy workflow, PWA manifest. A blank page is live on your phone.
 2. **Habits:** add, edit and check off habits, saved to `bloom.v1`.
-3. **Island:** a static 3D island, water, lighting and camera controls.
+3. **Plot:** a static 3D plot, lighting and camera controls.
 4. **Growth:** the town is drawn from the log using the placement and streak rules.
 5. **Delight:** the pop-up animation, camera drift and day/night window lights.
 6. **Polish:** town stages, export/import, offline support and icon.

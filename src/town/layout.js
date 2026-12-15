@@ -6,6 +6,15 @@ import { parseKey, dateKey, cycleStart, addDays, isActiveDay } from '../schedule
 export const MAX_FLOORS = 4;
 const DETAIL_KINDS = ['tree', 'lamp', 'bench', 'flowers', 'tree', 'bush'];
 
+// [completions needed, [high-rise radius, townhouse radius]] as fractions of the town's reach.
+const ERA_RINGS = [
+  [1000, [0.6, 0.9]], // metropolis
+  [400, [0.45, 0.8]], // city
+  [150, [0.25, 0.55]], // town
+  [50, [-1, 0.3]], // village: a few townhouses at the heart
+  [0, [-1, -1]], // hamlet: all cottages
+];
+
 // ---------- Seeded randomness ----------
 function hash(str) {
   let h = 2166136261;
@@ -171,12 +180,23 @@ export function buildTown(state) {
     else st.newest = placeBuilding(h, rand);
   }
 
-  // Land: everything within one cell of a building, plus a small starting islet.
-  const land = new Map();
-  const addLand = (x, y) => land.set(key(x, y), [x, y]);
-  for (const [x, y] of cellsAround(0, 0, 1)) addLand(x, y);
-  for (const b of buildings) for (const [x, y] of cellsAround(b.x, b.y, 1)) addLand(x, y);
-  for (const dt of details) addLand(dt.x, dt.y);
+  // Village → town → city: as the town grows, buildings near the center
+  // modernize. era 0 = cottage, 1 = townhouse, 2 = high-rise.
+  const far = Math.max(1, ...buildings.map((b) => Math.hypot(b.x, b.y)));
+  const rings = ERA_RINGS.find(([min]) => completions >= min)[1];
+  for (const b of buildings) {
+    const d = Math.hypot(b.x, b.y) / far;
+    b.era = d <= rings[0] ? 2 : d <= rings[1] ? 1 : 0;
+  }
 
-  return { buildings, details, land: [...land.values()], completions };
+  // Paths appear only next to buildings and details; the rest of the plot is grass.
+  const paths = new Map();
+  for (const k of nearStreets) paths.set(k, k.split(',').map(Number));
+  for (const dt of details) paths.set(key(dt.x, dt.y), [dt.x, dt.y]);
+
+  // The plot is a square that grows in whole blocks as the town spreads.
+  const reach = Math.max(0, ...buildings.map((b) => Math.max(Math.abs(b.x), Math.abs(b.y))));
+  const plot = Math.max(3, Math.ceil((reach + 2) / 3) * 3);
+
+  return { buildings, details, paths: [...paths.values()], plot, completions };
 }
