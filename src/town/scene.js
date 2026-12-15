@@ -1,0 +1,456 @@
+// The 3D town: camera, lights, sky, and keeping meshes in step with the layout.
+// It only redraws while something is moving, to save battery.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildingGeometry, detailGeometry, makeLand, makeDock, makeBird } from './meshes.js';
+import { isStreet } from './layout.js';
+
+// ---------- Day and night ----------
+// [hour, sky, water, sunColor, sunIntensity, hemiIntensity, night (0–1)]
+const SKY = [
+  [0, '#1f2d4d', '#24445a', '#9fb4ff', 0.35, 0.55, 1],
+  [5.5, '#1f2d4d', '#24445a', '#9fb4ff', 0.35, 0.55, 1],
+  [6.5, '#f3bfa2', '#5c97a0', '#ffc89a', 1.5, 0.95, 0.4],
+  [8, '#b4dfe0', '#5fa9a8', '#fff3e0', 2.5, 1.25, 0],
+  [17, '#b4dfe0', '#5fa9a8', '#fff3e0', 2.5, 1.25, 0],
+  [18.5, '#f2ab8d', '#5a95a0', '#ff9e6e', 1.4, 0.95, 0.35],
+  [19.7, '#5d6194', '#35566c', '#c4a3ff', 0.6, 0.7, 0.8],
+  [21, '#1f2d4d', '#24445a', '#9fb4ff', 0.35, 0.55, 1],
+  [24, '#1f2d4d', '#24445a', '#9fb4ff', 0.35, 0.55, 1],
+];
+
+function skyAt(date) {
+  const h = date.getHours() + date.getMinutes() / 60;
+  let i = 0;
+  while (i < SKY.length - 2 && SKY[i + 1][0] <= h) i++;
+  const [h0, s0, w0, c0, si0, hi0, n0] = SKY[i];
+  const [h1, s1, w1, c1, si1, hi1, n1] = SKY[i + 1];
+  const t = h1 === h0 ? 0 : (h - h0) / (h1 - h0);
+  const mix = (a, b) => new THREE.Color(a).lerp(new THREE.Color(b), t);
+  const lerp = (a, b) => a + (b - a) * t;
+  return { sky: mix(s0, s1), water: mix(w0, w1), sun: mix(c0, c1), sunI: lerp(si0, si1), hemiI: lerp(hi0, hi1), night: lerp(n0, n1) };
+}
+
+// ---------- Easing ----------
+const easeOutBack = (t) => {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2;
+};
+const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+
+export function createTown(container) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.append(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog('#b4dfe0', 20, 70);
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 300);
+  camera.position.set(9, 9, 11);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.enablePan = false;
+  controls.minDistance = 4;
+  controls.maxDistance = 30;
+  controls.minPolarAngle = 0.35;
+  controls.maxPolarAngle = 1.2;
+  controls.rotateSpeed = 0.6;
+  controls.target.set(0, 0.3, 0);
+
+  const hemi = new THREE.HemisphereLight('#ffffff', '#c9b79a', 1.2);
+  const sun = new THREE.DirectionalLight('#fff3e0', 2.5);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.02;
+  scene.add(hemi, sun, sun.target);
+
+  const materials = {
+    body: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }),
+    windowDark: new THREE.MeshStandardMaterial({ color: '#36535c', roughness: 0.35 }),
+    windowLit: new THREE.MeshStandardMaterial({ color: '#ffe3a3', emissive: '#ffbf55', emissiveIntensity: 1.5 }),
+    shutter: new THREE.MeshStandardMaterial({ color: '#a77654', roughness: 0.9 }),
+    lampOff: new THREE.MeshStandardMaterial({ color: '#f4efe2', roughness: 0.4 }),
+    lampOn: new THREE.MeshStandardMaterial({ color: '#fff0c8', emissive: '#ffd27a', emissiveIntensity: 2 }),
+    foam: new THREE.MeshBasicMaterial({ color: '#8fcac4' }),
+  };
+
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#5fa9a8', roughness: 0.4 }));
+  water.rotation.x = -Math.PI / 2;
+  water.position.y = -0.3;
+  water.receiveShadow = true;
+  scene.add(water);
+
+  const landGroup = new THREE.Group();
+  const townGroup = new THREE.Group(); // merged chunks
+  const tempGroup = new THREE.Group(); // pieces mid-animation
+  scene.add(landGroup, townGroup, tempGroup);
+
+  const dock = makeDock(materials);
+  scene.add(dock);
+
+  const birds = [0, 1, 2].map(() => makeBird(materials));
+  scene.add(...birds);
+
+  // Every building and detail is an "item". Items are merged into chunks of
+  // CHUNK×CHUNK cells, so a big town is a few hundred draw calls, not thousands.
+  const CHUNK = 6;
+  const items = new Map(); // id -> { id, kind, sig, chunk, habitId, local, world, floors, feature, temp }
+  const chunks = new Map(); // key -> { group, ids, body, glows, glowSig }
+  const landChunks = new Map(); // chunk key -> { sig, group }
+  let radius = 2;
+  let framed = false;
+  let night = 0;
+  let statuses = new Map();
+  let insetBottom = 0;
+
+  // ---------- Render loop (on demand) ----------
+  const anims = [];
+  let activeUntil = 0;
+  let running = false;
+
+  function kick(ms = 0) {
+    activeUntil = Math.max(activeUntil, performance.now() + ms);
+    if (!running) {
+      running = true;
+      requestAnimationFrame(tick);
+    }
+  }
+
+  function animate(dur, fn, delay = 0) {
+    anims.push({ start: performance.now() + delay, dur, fn });
+    kick(dur + delay);
+  }
+
+  function tick(now) {
+    for (let i = anims.length - 1; i >= 0; i--) {
+      const a = anims[i];
+      const t = Math.min(1, Math.max(0, (now - a.start) / a.dur));
+      if (now >= a.start) a.fn(t);
+      if (t >= 1) anims.splice(i, 1);
+    }
+    const s = now / 1000;
+    birds.forEach((b, i) => {
+      const r = radius + 1.8 + i * 0.5;
+      const a = s * (0.25 + i * 0.04) + i * 2.1;
+      b.position.set(Math.cos(a) * r, 2.6 + i * 0.35 + Math.sin(s * 1.3 + i) * 0.12, Math.sin(a) * r);
+      b.rotation.y = -a;
+      b.scale.y = 1 + Math.sin(s * 9 + i) * 0.5; // flap
+    });
+    controls.update();
+    renderer.render(scene, camera);
+    if (anims.length || now < activeUntil) requestAnimationFrame(tick);
+    else running = false;
+  }
+
+  controls.addEventListener('start', () => kick(2000));
+  controls.addEventListener('change', () => kick(400));
+  controls.addEventListener('end', () => kick(1200));
+
+  // ---------- Size ----------
+  function resize() {
+    const w = container.clientWidth || 1;
+    const h = container.clientHeight || 1;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    // Shift the picture up so the island sits above the habit drawer.
+    camera.setViewOffset(w, h, 0, insetBottom * 0.42, w, h);
+    camera.updateProjectionMatrix();
+    kick(50);
+  }
+  new ResizeObserver(resize).observe(container);
+
+  // ---------- Time of day ----------
+  function setTime(date = new Date()) {
+    const k = skyAt(date);
+    scene.background = k.sky;
+    scene.fog.color.copy(k.sky);
+    water.material.color.copy(k.water);
+    materials.foam.color.copy(k.water.clone().lerp(new THREE.Color('#ffffff'), 0.25));
+    sun.color.copy(k.sun);
+    sun.intensity = k.sunI;
+    hemi.intensity = k.hemiI;
+    hemi.color.copy(new THREE.Color('#ffffff').lerp(k.sky, 0.4));
+    night = k.night;
+    applyLights();
+    kick(50);
+    return night >= 0.5;
+  }
+
+  function glowKey(it) {
+    const isNight = night >= 0.5;
+    if (it.kind === 'd') return isNight ? 'lampOn' : 'lampOff';
+    const st = statuses.get(it.habitId) || {};
+    return st.shut ? 'shutter' : isNight && st.lit ? 'windowLit' : 'windowDark';
+  }
+
+  function applyLights() {
+    for (const c of chunks.values()) rebuildGlow(c, false);
+    for (const it of items.values()) if (it.temp?.userData.glow) it.temp.userData.glow.material = materials[glowKey(it)];
+  }
+
+  // ---------- Camera ----------
+  function frame(r, instant) {
+    // Fit the whole island across the screen width (the tight side on a phone).
+    const vTan = Math.tan((camera.fov * Math.PI) / 360);
+    const hTan = vTan * Math.min(1, camera.aspect);
+    const dist = Math.min(140, Math.max(8, (r * 0.92 + 1.2) / hTan));
+    controls.maxDistance = dist * 1.5;
+    scene.fog.near = dist * 0.9;
+    scene.fog.far = dist * 2.6;
+    camera.far = dist * 4;
+    camera.updateProjectionMatrix();
+    const dir = camera.position.clone().sub(controls.target).normalize();
+    const to = controls.target.clone().add(dir.multiplyScalar(dist));
+    if (instant) camera.position.copy(to);
+    else {
+      const from = camera.position.clone();
+      animate(900, (t) => camera.position.lerpVectors(from, to, easeInOut(t)));
+    }
+    const sr = r + 3;
+    Object.assign(sun.shadow.camera, { left: -sr, right: sr, top: sr, bottom: -sr, near: 0.5, far: sr * 4 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.position.set(sr * 0.9, sr * 1.6, sr * 0.6);
+  }
+
+  function focus(x, z) {
+    const from = controls.target.clone();
+    const to = new THREE.Vector3(x * 0.6, 0.3, z * 0.6);
+    const home = new THREE.Vector3(0, 0.3, 0);
+    animate(700, (t) => controls.target.lerpVectors(from, to, easeInOut(t)));
+    animate(1200, (t) => controls.target.lerpVectors(to, home, easeInOut(t)), 2600);
+  }
+
+  // ---------- Items and chunks ----------
+  const chunkKey = (x, y) => `${Math.floor(x / CHUNK)},${Math.floor(y / CHUNK)}`;
+
+  function chunkFor(key) {
+    let c = chunks.get(key);
+    if (!c) {
+      c = { group: new THREE.Group(), ids: new Set(), body: null, glows: [], glowSig: '' };
+      chunks.set(key, c);
+      townGroup.add(c.group);
+    }
+    return c;
+  }
+
+  function worldGeo(it) {
+    if (!it.world) {
+      const m = it.local.matrix;
+      it.world = { body: it.local.body.clone().applyMatrix4(m), glow: it.local.glow?.clone().applyMatrix4(m) || null };
+    }
+    return it.world;
+  }
+
+  const settled = (c) => [...c.ids].map((id) => items.get(id)).filter((it) => it && !it.temp);
+
+  function rebuildBody(c) {
+    if (c.body) {
+      c.body.geometry.dispose();
+      c.body.removeFromParent();
+      c.body = null;
+    }
+    const geos = settled(c).map((it) => worldGeo(it).body);
+    if (!geos.length) return;
+    c.body = new THREE.Mesh(mergeGeometries(geos), materials.body);
+    c.body.castShadow = true;
+    c.body.receiveShadow = true;
+    c.group.add(c.body);
+  }
+
+  function rebuildGlow(c, force) {
+    const live = settled(c).filter((it) => it.local.glow);
+    const sig = live.map((it) => it.id + glowKey(it)).join(',');
+    if (!force && sig === c.glowSig) return;
+    c.glowSig = sig;
+    c.glows.forEach((m) => {
+      m.geometry.dispose();
+      m.removeFromParent();
+    });
+    c.glows = [];
+    const byMat = {};
+    for (const it of live) (byMat[glowKey(it)] ||= []).push(worldGeo(it).glow);
+    for (const [k, geos] of Object.entries(byMat)) {
+      const m = new THREE.Mesh(mergeGeometries(geos), materials[k]);
+      c.group.add(m);
+      c.glows.push(m);
+    }
+  }
+
+  function rebuildChunk(key) {
+    const c = chunks.get(key);
+    if (!c) return;
+    rebuildBody(c);
+    rebuildGlow(c, true);
+  }
+
+  function disposeItem(it) {
+    it.local.body.dispose();
+    it.local.glow?.dispose();
+    it.world?.body.dispose();
+    it.world?.glow?.dispose();
+    it.temp?.removeFromParent();
+  }
+
+  // Show an item on its own while it animates; merge it into its chunk afterwards.
+  function makeTemp(it) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(it.local.body, materials.body);
+    body.castShadow = true;
+    g.add(body);
+    if (it.local.glow) {
+      g.userData.glow = new THREE.Mesh(it.local.glow, materials[glowKey(it)]);
+      g.add(g.userData.glow);
+    }
+    it.local.matrix.decompose(g.position, g.quaternion, g.scale);
+    tempGroup.add(g);
+    it.temp = g;
+    return g;
+  }
+
+  function settle(it) {
+    if (!it.temp || items.get(it.id) !== it) return;
+    it.temp.removeFromParent();
+    it.temp = null;
+    rebuildChunk(it.chunk);
+  }
+
+  // ---------- Keep the scene in step with the layout ----------
+  function update(town, newStatuses, { animate: doAnimate = false } = {}) {
+    statuses = newStatuses;
+    let focusAt = null;
+    const dirty = new Set();
+
+    // Land and the starting dock (chunked: only patches that changed are rebuilt)
+    const occupied = new Set(town.buildings.map((b) => `${b.x},${b.y}`));
+    const has = new Set(town.land.map(([x, y]) => `${x},${y}`));
+    const byChunk = new Map();
+    for (const [x, y] of town.land) {
+      const k = chunkKey(x, y);
+      if (!byChunk.has(k)) byChunk.set(k, []);
+      byChunk.get(k).push([x, y]);
+    }
+    const n4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (const [k, cells] of byChunk) {
+      const sig = cells
+        .map(([x, y]) => `${x},${y}${occupied.has(`${x},${y}`) ? 'o' : ''}${n4.every(([dx, dy]) => has.has(`${x + dx},${y + dy}`)) ? '' : 'e'}`)
+        .join(';');
+      const ex = landChunks.get(k);
+      if (ex?.sig === sig) continue;
+      if (ex) {
+        ex.group.traverse((o) => o.geometry?.dispose());
+        ex.group.removeFromParent();
+      }
+      const group = makeLand(cells, has, occupied, isStreet, materials);
+      landGroup.add(group);
+      landChunks.set(k, { sig, group });
+    }
+    for (const [k, ex] of landChunks) {
+      if (byChunk.has(k)) continue;
+      ex.group.traverse((o) => o.geometry?.dispose());
+      ex.group.removeFromParent();
+      landChunks.delete(k);
+    }
+    const r = Math.max(2, ...town.land.map(([x, y]) => Math.hypot(x, y)));
+    if (!framed || Math.abs(r - radius) > 0.5) {
+      radius = r;
+      frame(radius, !framed);
+      framed = true;
+    }
+    dock.visible = town.buildings.length === 0;
+
+    const seen = new Set();
+    const place = (it, ex, popIn, grewFrom, bounce) => {
+      if (ex) {
+        chunks.get(ex.chunk)?.ids.delete(ex.id);
+        dirty.add(ex.chunk);
+        disposeItem(ex);
+      }
+      items.set(it.id, it);
+      chunkFor(it.chunk).ids.add(it.id);
+      if (!doAnimate || !(popIn || grewFrom || bounce)) {
+        dirty.add(it.chunk);
+        return;
+      }
+      const g = makeTemp(it);
+      const done = () => settle(it);
+      if (popIn) {
+        g.scale.setScalar(0.001);
+        animate(650, (t) => {
+          g.scale.setScalar(Math.max(0.001, easeOutBack(t)));
+          if (t >= 1) done();
+        }, 350);
+      } else if (grewFrom) {
+        g.scale.y = grewFrom;
+        animate(650, (t) => {
+          g.scale.y = grewFrom + (1 - grewFrom) * easeOutBack(t);
+          if (t >= 1) done();
+        }, 350);
+      } else {
+        animate(600, (t) => {
+          g.scale.setScalar(1 + Math.sin(t * Math.PI) * 0.12);
+          if (t >= 1) done();
+        }, 350);
+      }
+      dirty.add(it.chunk); // merge the rest of the chunk without it
+    };
+
+    for (const b of town.buildings) {
+      seen.add(b.id);
+      const shut = !!statuses.get(b.habitId)?.shut;
+      const sig = [b.x, b.y, b.turns, b.style, b.color, b.floors, b.feature, b.variant, shut].join('|');
+      const ex = items.get(b.id);
+      if (ex && ex.sig === sig) continue;
+      const it = {
+        id: b.id, kind: 'b', sig, chunk: chunkKey(b.x, b.y), habitId: b.habitId,
+        local: buildingGeometry(b, { shut }), world: null, floors: b.floors, feature: b.feature, temp: null,
+      };
+      const popIn = !ex;
+      const grewFrom = ex && b.floors > ex.floors ? ex.floors / b.floors : 0;
+      const bounce = ex && b.feature && !ex.feature;
+      if (doAnimate && (popIn || grewFrom || bounce)) focusAt = b;
+      place(it, ex, popIn, grewFrom, bounce);
+    }
+
+    for (const d of town.details) {
+      seen.add(d.id);
+      const sig = [d.x, d.y, d.ox, d.oy, d.kind, d.color].join('|');
+      const ex = items.get(d.id);
+      if (ex && ex.sig === sig) continue;
+      const it = {
+        id: d.id, kind: 'd', sig, chunk: chunkKey(d.x, d.y), habitId: d.habitId,
+        local: detailGeometry(d), world: null, temp: null,
+      };
+      if (doAnimate && !ex) focusAt = focusAt || { x: d.x, y: d.y };
+      place(it, ex, !ex, 0, false);
+    }
+
+    for (const [id, it] of items) {
+      if (seen.has(id)) continue;
+      chunks.get(it.chunk)?.ids.delete(id);
+      dirty.add(it.chunk);
+      disposeItem(it);
+      items.delete(id);
+    }
+
+    for (const key of dirty) rebuildChunk(key);
+    applyLights();
+    if (focusAt) focus(focusAt.x, focusAt.y);
+    kick(doAnimate ? 1500 : 50);
+  }
+
+  function setInsetBottom(px) {
+    insetBottom = px;
+    resize();
+  }
+
+  setTime();
+  resize();
+  return { update, setTime, setInsetBottom, kick };
+}

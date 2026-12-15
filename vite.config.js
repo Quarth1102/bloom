@@ -4,4 +4,5 @@ import { defineConfig } from 'vite';
 // (or any other path) without hard-coding the repo name.
 export default defineConfig({
   base: './',
+  build: { chunkSizeWarningLimit: 800 },
 });

@@ -217,3 +217,60 @@ export function openSheet({ habit, todayLogs = 0, onSave, onArchive, onUndo }) {
   requestAnimationFrame(() => backdrop.classList.add('open'));
   if (!editing) setTimeout(() => form.elements.name.focus(), 250);
 }
+
+// ---------- Settings sheet ----------
+export function openSettings({ archived, onExport, onImport, onRestore }) {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'sheet-backdrop';
+  backdrop.innerHTML = `
+    <div class="sheet">
+      <span class="grip"></span>
+      <h2>Settings</h2>
+
+      <div class="field">
+        <span>Backup</span>
+        <small>Your habits live only on this phone. Save a backup now and then.</small>
+        <div class="btn-row">
+          <button type="button" class="secondary" data-export>Export backup</button>
+          <label class="secondary file">Import backup<input type="file" accept="application/json,.json" data-import hidden /></label>
+        </div>
+      </div>
+
+      <div class="field">
+        <span>Archived habits</span>
+        ${archived.length
+          ? `<ul class="archived">${archived
+              .map((h) => `<li><span class="dot" style="background:${PALETTE[h.color]}"></span><span class="grow">${esc(h.name)}</span>
+                <button type="button" class="link" data-restore="${h.id}">Restore</button></li>`)
+              .join('')}</ul>`
+          : '<small>None. Archived habits keep their buildings in your town.</small>'}
+      </div>
+
+      <div class="actions">
+        <span class="spacer"></span>
+        <button type="button" class="primary" data-close>Done</button>
+      </div>
+    </div>`;
+
+  const close = () => {
+    backdrop.classList.remove('open');
+    setTimeout(() => backdrop.remove(), 200);
+  };
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop || e.target.closest('[data-close]')) close();
+    if (e.target.closest('[data-export]')) onExport();
+    const r = e.target.closest('[data-restore]');
+    if (r) {
+      onRestore(r.dataset.restore);
+      r.closest('li').remove();
+    }
+  });
+  backdrop.querySelector('[data-import]').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (await onImport(file)) close();
+    e.target.value = '';
+  });
+  document.body.append(backdrop);
+  requestAnimationFrame(() => backdrop.classList.add('open'));
+}

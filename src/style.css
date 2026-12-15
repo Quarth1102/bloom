@@ -21,68 +21,75 @@ body {
 }
 
 #app {
-  min-height: 100dvh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  justify-content: space-between;
+  padding-top: env(safe-area-inset-top);
+  pointer-events: none;
+}
+#app > * { pointer-events: auto; }
+#app > .town { pointer-events: auto; }
+
+/* Full-screen 3D town behind everything */
+.town {
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+}
+.town canvas { display: block; width: 100%; height: 100%; }
+.town.no-3d {
+  background: linear-gradient(var(--sea-top), var(--sea-bottom));
 }
 
 .title {
+  position: relative;
   text-align: center;
-  padding: 1.5rem 1rem 0;
-  color: var(--cream);
+  padding: 1.2rem 1rem 0;
+  color: var(--ink);
+  pointer-events: none;
+  transition: color 0.6s;
+  z-index: 1;
 }
 .title h1 {
-  font-size: 2.4rem;
+  font-size: 2.2rem;
   letter-spacing: 0.02em;
-  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.12);
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.55);
 }
-.title p { opacity: 0.85; font-size: 0.95rem; margin-top: 0.15rem; }
+.title p { opacity: 0.75; font-size: 0.92rem; margin-top: 0.1rem; font-weight: 600; }
+.is-night .title { color: var(--cream); }
+/* Soft wash behind the title so it reads over a busy town */
+.title::before {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * env(safe-area-inset-top)) 0 -2.5rem;
+  background: linear-gradient(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0));
+  z-index: -1;
+  transition: opacity 0.6s;
+}
+.is-night .title::before { background: linear-gradient(rgba(15, 25, 45, 0.65), rgba(15, 25, 45, 0)); }
+.is-night .title h1 { text-shadow: 0 2px 0 rgba(0, 0, 0, 0.3); }
 
-/* Tiny dock waiting for the first habit */
-.scene {
-  flex: 1;
+.gear {
+  position: absolute;
+  top: 1.2rem;
+  right: 1rem;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: grid;
   place-items: center;
-  position: relative;
+  pointer-events: auto;
 }
-.dock {
-  position: relative;
-  width: 120px;
-  height: 60px;
-  animation: bob 4s ease-in-out infinite;
-}
-.plank {
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 22px;
-  border-radius: 8px;
-  background: var(--wood);
-  box-shadow: 0 6px 0 var(--wood-dark);
-}
-.post {
-  position: absolute;
-  top: 18px;
-  width: 14px;
-  height: 40px;
-  border-radius: 6px;
-  background: var(--wood-dark);
-}
-.post:nth-child(1) { left: 10px; }
-.post:nth-child(2) { left: 53px; }
-.post:nth-child(3) { right: 10px; }
-.ripple {
-  position: absolute;
-  width: 200px;
-  height: 36px;
-  border-radius: 50%;
-  border: 3px solid rgba(255, 255, 255, 0.35);
-  translate: 0 38px;
-  animation: ripple 4s ease-in-out infinite;
-}
+.gear svg { width: 22px; height: 22px; fill: var(--ink); opacity: 0.75; }
+.is-night .gear { background: rgba(255, 255, 255, 0.18); }
+.is-night .gear svg { fill: var(--cream); }
 
-@keyframes bob { 50% { transform: translateY(5px); } }
-@keyframes ripple { 50% { transform: scale(1.08); opacity: 0.6; } }
+.spacer-fill { flex: 1; }
 
 .drawer {
   position: relative;
@@ -323,3 +330,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .spacer { flex: 1; }
 .toast[hidden] { display: none; }
 .sheet input::placeholder { color: rgba(31, 59, 64, 0.32); }
+
+.secondary {
+  border: 2px solid rgba(31, 59, 64, 0.12);
+  background: white;
+  border-radius: 14px;
+  padding: 0.65rem 1rem;
+  font-weight: 700;
+  text-align: center;
+  flex: 1;
+}
+.btn-row { display: flex; gap: 0.6rem; margin-top: 0.3rem; }
+.file { cursor: pointer; }
+.archived { list-style: none; padding: 0; display: grid; gap: 0.4rem; }
+.archived li { display: flex; align-items: center; gap: 0.6rem; background: white; border-radius: 12px; padding: 0.6rem 0.8rem; }
+.dot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+.grow { flex: 1; font-weight: 600; }

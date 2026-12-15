@@ -7,6 +7,10 @@ Inspired by *Atomic Habits*: make it **obvious** (the town shows your consistenc
 
 ---
 
+## Status
+
+All of v1 (§8 steps 1–6) is built and deployed, ready for hands-on testing before the art style is finalized.
+
 ## 1. What v1 includes
 
 | Feature | What it does |

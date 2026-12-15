@@ -80,3 +80,8 @@ export function removeLastLogToday(state, habitId, now = new Date()) {
   }
   return false;
 }
+
+export function restoreHabit(state, id) {
+  const h = state.habits.find((x) => x.id === id);
+  if (h) h.archived = false;
+}
