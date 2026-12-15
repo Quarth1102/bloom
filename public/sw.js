@@ -1,7 +1,7 @@
 // Bloom service worker: lets the app open offline from the home screen.
 // Pages: network first (always get updates), fall back to cache offline.
 // Other files: cache first (built files have hashed names, so they never go stale).
-const CACHE = 'bloom-cache-v3';
+const CACHE = 'bloom-cache-v4';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './manifest.webmanifest'])));
