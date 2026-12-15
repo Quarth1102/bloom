@@ -1,6 +1,6 @@
 // Drawing the habit list and the add/edit sheet.
 import { PALETTE, ALL_DAYS } from './habits.js';
-import { progress, streak, missedInRow, isActiveDay } from './schedule.js';
+import { progress, streak, missedInRow, isActiveDay, isAnytime } from './schedule.js';
 
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -30,6 +30,7 @@ function metaLine(h, p, s, missed) {
   const period = h.cycle === 'weekly' ? 'this week' : 'today';
   if (h.target > 1 || h.cycle === 'weekly') parts.push(`${p.count} / ${p.target} ${period}`);
   if (s > 0) parts.push(`${s} ${h.cycle === 'weekly' ? 'week' : 'day'} streak`);
+  else if (isAnytime(h)) parts.push('anytime');
   if (missed >= 2) parts.push(`<span class="warn">missed ${missed} in a row</span>`);
   else if (!p.done && h.tiny) parts.push(`tiny: ${esc(h.tiny)}`);
   return parts.join(' · ');
@@ -151,7 +152,9 @@ export function openSheet({ habit, todayLogs = 0, onSave, onArchive, onUndo }) {
     form.querySelectorAll('[data-cycle]').forEach((b) => b.setAttribute('aria-checked', b.dataset.cycle === cycle));
     form.querySelectorAll('[data-day]').forEach((b) => b.classList.toggle('on', days.has(+b.dataset.day)));
     $('.days-note').textContent =
-      cycle === 'weekly' ? 'Logs only count on these days.' : 'Off days are skipped, never missed.';
+      !days.size ? 'Anytime: do it whenever you like. It is never counted as missed.'
+        : cycle === 'weekly' ? 'Logs only count on these days. Pick none to do it anytime.'
+        : 'Off days are skipped, never missed. Pick none to do it anytime.';
     $('[data-repeat]').setAttribute('aria-checked', repeat);
     $('[data-stepper]').hidden = !repeat;
     $('[data-target]').textContent = target;
@@ -169,7 +172,7 @@ export function openSheet({ habit, todayLogs = 0, onSave, onArchive, onUndo }) {
     if (b.dataset.cycle) cycle = b.dataset.cycle;
     if (b.dataset.day) {
       const d = +b.dataset.day;
-      if (days.has(d) && days.size > 1) days.delete(d);
+      if (days.has(d)) days.delete(d);
       else days.add(d);
     }
     if ('repeat' in b.dataset) {

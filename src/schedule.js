@@ -38,8 +38,13 @@ export function cycleStart(habit, d) {
   return isWeekly(habit) ? weekStart(d) : addDays(d, 0);
 }
 
+// No days picked = an "anytime" habit: every day counts, none is ever missed.
+export function isAnytime(habit) {
+  return !habit.days || habit.days.length === 0;
+}
+
 export function isActiveDay(habit, d) {
-  return habit.days.includes(d.getDay());
+  return isAnytime(habit) || habit.days.includes(d.getDay());
 }
 
 // A log only counts on one of the habit's active days.
@@ -97,6 +102,7 @@ export function streak(habit, logs, today) {
 // Ended cycles missed in a row ("never miss twice" looks for 2+).
 // The cycle the habit was created in is always forgiven.
 export function missedInRow(habit, logs, today) {
+  if (isAnytime(habit)) return 0;
   const counts = cycleCounts(habit, logs);
   const step = isWeekly(habit) ? -7 : -1;
   const previous = addDays(cycleStart(habit, today), step);

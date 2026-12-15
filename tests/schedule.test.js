@@ -73,11 +73,22 @@ test('add habit, log, undo today only', () => {
   const state = { version: 1, habits: [], log: [] };
   const h = addHabit(state, { name: ' Read ', cycle: 'daily', days: [], target: 0 }, day(14));
   assert.equal(h.name, 'Read');
-  assert.deepEqual(h.days, [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(h.days, []); // no days picked = anytime
   assert.equal(h.target, 1);
   state.log.push(log(h.id, 13));
   addLog(state, h.id, day(14));
   assert.equal(removeLastLogToday(state, h.id, day(14)), true);
   assert.equal(removeLastLogToday(state, h.id, day(14)), false); // yesterday's log stays
   assert.equal(state.log.length, 1);
+});
+
+test('anytime habits (no days picked) count every day and are never missed', () => {
+  const h = daily({ days: [] });
+  assert.equal(missedInRow(h, [], day(14)), 0);
+  assert.equal(progress(h, [log('d', 13)], day(13)).done, true); // a Sunday counts too
+  assert.equal(streak(h, [log('d', 12), log('d', 13)], day(13)), 2);
+  assert.equal(missedInRow(daily({ days: [], cycle: 'weekly' }), [], day(14)), 0);
+  const s = { habits: [], log: [] };
+  const made = addHabit(s, { name: 'Read', days: [], cycle: 'daily', target: 1 });
+  assert.deepEqual(made.days, []);
 });

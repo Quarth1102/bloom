@@ -29,7 +29,7 @@ function clean(fields) {
     cue: (fields.cue || '').trim().slice(0, 60),
     tiny: (fields.tiny || '').trim().slice(0, 60),
     cycle: fields.cycle === 'weekly' ? 'weekly' : 'daily',
-    days: days.length ? days : ALL_DAYS,
+    days,
     target: Math.min(20, Math.max(1, Math.round(fields.target) || 1)),
   };
 }

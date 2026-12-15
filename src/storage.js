@@ -33,7 +33,7 @@ export function validate(data) {
       cue: typeof h.cue === 'string' ? h.cue.slice(0, 60) : '',
       tiny: typeof h.tiny === 'string' ? h.tiny.slice(0, 60) : '',
       cycle: h.cycle === 'weekly' ? 'weekly' : 'daily',
-      days: (Array.isArray(h.days) && h.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).length) ? [...new Set(h.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [0, 1, 2, 3, 4, 5, 6],
+      days: Array.isArray(h.days) ? [...new Set(h.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [0, 1, 2, 3, 4, 5, 6],
       target: Math.min(20, Math.max(1, Math.round(h.target) || 1)),
       color: Number.isInteger(h.color) ? h.color : 0,
       style: ['house', 'tower', 'hall', 'garden'].includes(h.style) ? h.style : 'house',
