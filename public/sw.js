@@ -1,7 +1,8 @@
 // Bloom service worker: lets the app open offline from the home screen.
-// Pages: network first (always get updates), fall back to cache offline.
-// Other files: cache first (built files have hashed names, so they never go stale).
-const CACHE = 'bloom-cache-v4';
+// Built files in /assets/ have fingerprinted names, so they are served cache first.
+// Everything else (the page, manifest, icons) is network first, so updates always
+// show up, with the cache as an offline fallback.
+const CACHE = 'bloom-cache-v5';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './manifest.webmanifest'])));
@@ -21,30 +22,26 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return;
 
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
+  const fresh = (cacheKey) =>
+    fetch(request)
+      .then((res) => {
+        if (res.ok) {
           const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put('./', copy));
-          return res;
-        })
-        .catch(() => caches.match('./'))
-    );
+          caches.open(CACHE).then((c) => c.put(cacheKey, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(cacheKey));
+
+  if (request.mode === 'navigate') {
+    event.respondWith(fresh('./'));
     return;
   }
 
-  event.respondWith(
-    caches.match(request).then(
-      (hit) =>
-        hit ||
-        fetch(request).then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(request, copy));
-          }
-          return res;
-        })
-    )
-  );
+  if (!new URL(request.url).pathname.includes('/assets/')) {
+    event.respondWith(fresh(request));
+    return;
+  }
+
+  event.respondWith(caches.match(request).then((hit) => hit || fresh(request)));
 });
