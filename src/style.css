@@ -12,7 +12,15 @@
 
 * { box-sizing: border-box; margin: 0; }
 
-html, body { height: 100%; }
+/* Lock the page itself: only the habit list and sheets scroll, so iOS
+   never rubber-bands the whole app when you swipe. */
+html, body {
+  position: fixed;
+  inset: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
 
 body {
   background: linear-gradient(var(--sea-top), var(--sea-bottom));
@@ -101,7 +109,9 @@ body {
   display: flex;
   flex-direction: column;
   transition: max-height 0.3s ease;
+  touch-action: none;
 }
+.drawer.dragging { transition: none; }
 .drawer.expanded { max-height: 86dvh; }
 .handle {
   align-self: center;
@@ -138,7 +148,13 @@ body {
   box-shadow: 0 3px 0 #c95f45;
 }
 .add:active { translate: 0 2px; box-shadow: 0 1px 0 #c95f45; }
-.drawer-body { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0.5rem; }
+.drawer-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding-bottom: 0.5rem;
+}
 
 .empty { text-align: center; padding: 0.8rem 0 0.4rem; }
 .hint { font-size: 1.2rem; font-weight: 700; }
@@ -239,6 +255,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   width: 100%;
   max-height: 92dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--cream);
   border-radius: 28px 28px 0 0;
   padding: 0.5rem 1.3rem calc(1.2rem + env(safe-area-inset-bottom));

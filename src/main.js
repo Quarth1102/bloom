@@ -205,18 +205,103 @@ $('list').addEventListener('click', (e) => {
 $('add').addEventListener('click', newHabit);
 $('gear').addEventListener('click', settings);
 
-// ---------- Drawer: tap or drag the handle to expand ----------
+// ---------- Drawer: tap the handle, or drag it with your finger ----------
 const drawer = $('drawer');
-let dragY = null;
+const list = $('list');
+const vh = () => window.innerHeight;
+const OPEN = 0.86;
+
+function snapDrawer(expand, fromHeight) {
+  drawer.classList.toggle('expanded', expand);
+  if (fromHeight == null) return;
+  // Measure where the drawer wants to rest, then glide there from the finger.
+  drawer.style.maxHeight = '';
+  const target = drawer.offsetHeight;
+  drawer.style.maxHeight = `${fromHeight}px`;
+  void drawer.offsetHeight;
+  drawer.classList.remove('dragging');
+  drawer.style.maxHeight = `${target}px`;
+  const done = () => {
+    drawer.style.maxHeight = '';
+    drawer.removeEventListener('transitionend', done);
+  };
+  drawer.addEventListener('transitionend', done);
+  setTimeout(done, 400);
+}
+
 $('handle').addEventListener('click', () => drawer.classList.toggle('expanded'));
-$('handle').addEventListener('pointerdown', (e) => (dragY = e.clientY));
+
+// Touch: follow the finger. Inside the list, a swipe scrolls the list unless it
+// should move the drawer instead (swipe up while collapsed, or pull down from the top).
+let touch = null;
+drawer.addEventListener('touchstart', (e) => {
+  if (e.touches.length !== 1) return (touch = null);
+  touch = {
+    y: e.touches[0].clientY,
+    t: performance.now(),
+    h: drawer.offsetHeight,
+    inList: list.contains(e.target),
+    mode: null,
+  };
+}, { passive: true });
+
+drawer.addEventListener('touchmove', (e) => {
+  if (!touch) return;
+  const dy = e.touches[0].clientY - touch.y;
+  if (!touch.mode) {
+    if (Math.abs(dy) < 6) return e.cancelable && !touch.inList && e.preventDefault();
+    const expanded = drawer.classList.contains('expanded');
+    const scrollable = list.scrollHeight > list.clientHeight + 1;
+    const drag = !touch.inList || !scrollable ||
+      (dy < 0 && !expanded) || (dy > 0 && list.scrollTop <= 0);
+    touch.mode = drag ? 'drag' : 'scroll';
+    if (drag) drawer.classList.add('dragging');
+  }
+  if (touch.mode !== 'drag') return;
+  if (e.cancelable) e.preventDefault();
+  const h = Math.max(140, Math.min(vh() * OPEN, touch.h - dy));
+  drawer.style.maxHeight = `${h}px`;
+}, { passive: false });
+
+const endTouch = (e) => {
+  if (!touch) return;
+  const t = touch;
+  touch = null;
+  if (t.mode !== 'drag') return;
+  const y = (e.changedTouches[0] || {}).clientY ?? t.y;
+  const dy = y - t.y;
+  const speed = dy / Math.max(1, performance.now() - t.t);
+  const h = drawer.offsetHeight;
+  let expand;
+  if (Math.abs(speed) > 0.5) expand = dy < 0;          // a flick decides
+  else expand = h > vh() * 0.62;                        // otherwise, nearest
+  snapDrawer(expand, h);
+};
+drawer.addEventListener('touchend', endTouch);
+drawer.addEventListener('touchcancel', endTouch);
+
+// Mouse: drag the handle up or down.
+let mouseY = null;
+$('handle').addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse') mouseY = e.clientY;
+});
 window.addEventListener('pointerup', (e) => {
-  if (dragY === null) return;
-  const dy = e.clientY - dragY;
+  if (mouseY === null) return;
+  const dy = e.clientY - mouseY;
   if (dy < -30) drawer.classList.add('expanded');
   if (dy > 30) drawer.classList.remove('expanded');
-  dragY = null;
+  mouseY = null;
 });
+
+// Last line of defence against iOS dragging the whole page: block touch
+// scrolling anywhere except inside a list or sheet that can actually scroll.
+document.addEventListener('touchmove', (e) => {
+  if (!e.cancelable) return;
+  const box = e.target.closest?.('.drawer-body, .sheet');
+  if (box && box.scrollHeight > box.clientHeight + 1) return;
+  if (e.target.closest?.('.town')) return;
+  e.preventDefault();
+}, { passive: false });
 
 // ---------- Keep up with the clock ----------
 let lastDay = dateKey(new Date());

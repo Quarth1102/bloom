@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "habits": [
+    {
+      "id": "h1",
+      "name": "Read",
+      "cue": "",
+      "tiny": "",
+      "cycle": "daily",
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "target": 1,
+      "color": 0,
+      "style": "house",
+      "createdAt": "2026-12-01",
+      "archived": false
+    },
+    {
+      "id": "h2",
+      "name": "Water",
+      "cue": "",
+      "tiny": "",
+      "cycle": "daily",
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "target": 3,
+      "color": 1,
+      "style": "tower",
+      "createdAt": "2026-12-01",
+      "archived": false
+    }
+  ],
+  "log": [
+    {
+      "habitId": "h1",
+      "at": "2026-12-04T08:00"
+    },
+    {
+      "habitId": "h1",
+      "at": "2026-12-05T08:00"
+    },
+    {
+      "habitId": "h1",
+      "at": "2026-12-06T08:00"
+    },
+    {
+      "habitId": "h1",
+      "at": "2026-12-07T08:00"
+    },
+    {
+      "habitId": "h1",
+      "at": "2026-12-08T08:00"
+    },
+    {
+      "habitId": "h1",
+      "at": "2026-12-09T08:00"
+    },
+    {
+      "habitId": "h1",
+      "at": "2026-12-10T08:00"
+    },
+    {
+      "habitId": "h1",
+      "at": "2026-12-11T08:00"
+    },
+    {
+      "habitId": "h1",
+      "at": "2026-12-12T08:00"
+    },
+    {
+      "habitId": "h1",
+      "at": "2026-12-13T08:00"
+    },
+    {
+      "habitId": "h1",
+      "at": "2026-12-14T21:00"
+    }
+  ]
+}
