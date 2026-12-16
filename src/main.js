@@ -151,8 +151,22 @@ function logHabit(id) {
   const h = state.habits.find((x) => x.id === id);
   const now = new Date();
   const before = progress(h, state.log, now);
-  if (before.done && h.target === 1) {
-    toast(`${h.name} is done for ${h.cycle === 'weekly' ? 'this week' : 'today'}`);
+  // Tapping a finished habit unticks it: today's last log comes off, and so
+  // does whatever it built. Undo in the toast puts it straight back.
+  if (before.done) {
+    if (!logsToday(state, id, now)) {
+      toast(`${h.name} is done for this week`);
+      return;
+    }
+    const buildingsBefore = getTown().completions;
+    removeLastLogToday(state, id, now);
+    commit();
+    navigator.vibrate?.(8);
+    const lost = buildingsBefore - getTown().completions;
+    toast(lost ? `${h.name} unticked · −${lost} from your city` : `${h.name} unticked`, () => {
+      addLog(state, id, new Date());
+      commit();
+    });
     return;
   }
   const buildingsBefore = getTown().completions;
@@ -272,7 +286,7 @@ function toggleItem(type, id) {
   commit({ animate: true });
   navigator.vibrate?.(type === 'goal' ? [12, 60, 12] : 12);
   const n = type === 'goal' ? GOAL_SIZE : sizeOf(item.difficulty);
-  showGrowth(type === 'goal' ? 1200 : 0);
+  showGrowth();
   toast(type === 'goal' ? `Goal reached · +${n} to your city` : `${item.name} done · +${n} to your city`, () => {
     k.reopen(state, id);
     commit();
@@ -373,17 +387,19 @@ function cancelTour() {
   clearTimeout(tour.back);
   tour = null;
 }
-function showGrowth(extra = 0) {
+function showGrowth() {
   if (calm || !town || page !== 'actions') return;
   cancelTour();
   const t = (tour = {});
   // A beat for the ring to fill, then over to the City.
   t.go = setTimeout(() => {
     showPage('city');
+    // Head back as the camera starts easing out, so the two motions blend.
+    const left = town.tourLeft();
     t.back = setTimeout(() => {
       if (tour === t && page === 'city') showPage('actions');
       if (tour === t) tour = null;
-    }, 2900 + extra);
+    }, left ? Math.max(1500, left - 900) : 2000);
   }, 450);
 }
 $('town').addEventListener('pointerdown', cancelTour);

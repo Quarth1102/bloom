@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildingGeometry, detailGeometry, landmarkGeometry, makePlot, makeRoads, makeSapling, makeBird } from './meshes.js';
+import { FLOOR_H, buildingGeometry, detailGeometry, landmarkGeometry, makePlot, makeRoads, makeSapling, makeBird } from './meshes.js';
 import { createAgents } from './agents.js';
 
 // ---------- Day and night ----------
@@ -193,6 +193,8 @@ export function createTown(container) {
   }
 
   controls.addEventListener('start', () => {
+    tourId++; // hands on: the tour lets go of the camera
+    tourEnd = 0;
     controls.autoRotate = false; // hands on: stop drifting
     resumeSpin = 0;
     kick(2000);
@@ -250,6 +252,8 @@ export function createTown(container) {
   let homeDist = 20;
   // Glide back to the starting view.
   function recenter() {
+    tourId++;
+    tourEnd = 0;
     const fromT = controls.target.clone();
     const home = new THREE.Vector3(0, 0.3, 0);
     const fromP = camera.position.clone();
@@ -284,37 +288,60 @@ export function createTown(container) {
     sun.position.set(sr * 0.9, sr * 1.6, sr * 0.6);
   }
 
-  // Swoop in close to new buildings, hold while they rise, then ease back to where you were.
-  const FOCUS_IN = 1100;
-  const FOCUS_HOLD = 1300;
-  function focus(x, z, spread = 0) {
+  // A tour of what's new: swoop in to the first new building, hop to each of
+  // the others in turn (each rises as the camera arrives), then ease back out.
+  // Returns when the camera reaches each stop, in ms from now.
+  let tourId = 0;
+  let tourEnd = 0;
+  const tourLeft = () => Math.max(0, tourEnd - performance.now());
+  function tourOf(stops) {
+    const id = ++tourId;
     const fromT = controls.target.clone();
     const offset = camera.position.clone().sub(fromT);
     const fromD = offset.length();
     const dir = offset.normalize();
-    const toT = new THREE.Vector3(x, 0.5, z);
-    const nearD = Math.min(fromD, Math.max(controls.minDistance + 1.5, 5.5 + homeDist * 0.12, spread * 2.6));
-    controls.autoRotate = false;
-    resumeSpin = performance.now() + FOCUS_IN + FOCUS_HOLD + 3000;
-    const t0 = new THREE.Vector3();
-    const put = (d) => {
-      controls.target.copy(t0);
-      camera.position.copy(t0).addScaledVector(dir, d);
-    };
-    animate(FOCUS_IN, (t) => {
-      const e = easeInOut(t);
-      t0.lerpVectors(fromT, toT, e);
-      put(fromD + (nearD - fromD) * e);
+    const many = stops.length > 4;
+    const IN = 1100;
+    const HOP = many ? 650 : 850;
+    const HOLD = stops.length === 1 ? 1300 : many ? 450 : 700;
+    const OUT = 1300;
+    const keys = [{ t: 0, p: fromT, d: fromD, out: true }];
+    const arrivals = [];
+    let t = IN;
+    stops.forEach((s, i) => {
+      if (i) t += HOP;
+      const p = new THREE.Vector3(s.x, 0.15 + s.h * 0.5, s.z);
+      const d = Math.min(fromD, Math.max(controls.minDistance + 1.5, 4.2 + s.h * 2.2));
+      keys.push({ t, p, d });
+      arrivals.push(t);
+      t += HOLD;
+      keys.push({ t, p, d });
     });
-    animate(1400, (t) => {
-      const e = easeInOut(t);
-      t0.lerpVectors(toT, fromT, e);
-      put(nearD + (fromD - nearD) * e);
-    }, FOCUS_IN + FOCUS_HOLD);
+    t += OUT;
+    keys.push({ t, p: fromT, d: fromD, out: true });
+    const total = t;
+    controls.autoRotate = false;
+    resumeSpin = performance.now() + total + 3000;
+    tourEnd = performance.now() + total;
+    const at = new THREE.Vector3();
+    animate(total, (u) => {
+      if (id !== tourId) return; // you took over the camera
+      const ms = u * total;
+      let k = 1;
+      while (k < keys.length - 1 && keys[k].t < ms) k++;
+      const a = keys[k - 1];
+      const b = keys[k];
+      const x = b.t > a.t ? Math.min(1, Math.max(0, (ms - a.t) / (b.t - a.t))) : 1;
+      const e = easeInOut(x);
+      at.lerpVectors(a.p, b.p, e);
+      // Hopping between buildings, lift out a touch so it reads as one glide.
+      const lift = !a.out && !b.out && a.p !== b.p ? Math.sin(Math.PI * x) * 1.2 : 0;
+      controls.target.copy(at);
+      camera.position.copy(at).addScaledVector(dir, a.d + (b.d - a.d) * e + lift);
+    });
+    return arrivals;
   }
-
-  // New pieces rise once the camera has nearly arrived.
-  const POP_DELAY = 750;
+  const RISE_EARLY = 350; // start rising just before the camera settles
 
   // ---------- Items and chunks ----------
   const chunkKey = (x, y) => `${Math.floor(x / CHUNK)},${Math.floor(y / CHUNK)}`;
@@ -414,7 +441,7 @@ export function createTown(container) {
   function update(town, newStatuses, { animate: doAnimate = false } = {}) {
     statuses = newStatuses;
     let focusAt = null;
-    const growth = []; // new or grown buildings and landmarks, to frame together
+    const growth = []; // new or grown buildings and landmarks, visited one by one
     const dirty = new Set();
 
     // The plot (grows in whole blocks) and the paths on it (chunked)
@@ -460,7 +487,7 @@ export function createTown(container) {
     sapling.visible = town.buildings.length === 0;
 
     const seen = new Set();
-    const place = (it, ex, popIn, grewFrom, bounce) => {
+    const place = (it, ex, popIn, grewFrom, bounce, delay = 750) => {
       if (ex) {
         chunks.get(ex.chunk)?.ids.delete(ex.id);
         dirty.add(ex.chunk);
@@ -479,18 +506,18 @@ export function createTown(container) {
         animate(650, (t) => {
           g.scale.setScalar(Math.max(0.001, easeOutBack(t)));
           if (t >= 1) done();
-        }, POP_DELAY);
+        }, delay);
       } else if (grewFrom) {
         g.scale.y = grewFrom;
         animate(650, (t) => {
           g.scale.y = grewFrom + (1 - grewFrom) * easeOutBack(t);
           if (t >= 1) done();
-        }, POP_DELAY);
+        }, delay);
       } else {
         animate(600, (t) => {
           g.scale.setScalar(1 + Math.sin(t * Math.PI) * 0.12);
           if (t >= 1) done();
-        }, POP_DELAY);
+        }, delay);
       }
       dirty.add(it.chunk); // merge the rest of the chunk without it
     };
@@ -509,8 +536,10 @@ export function createTown(container) {
       const sameEra = ex && ex.era === b.era;
       const grewFrom = sameEra && b.floors > ex.floors ? ex.floors / b.floors : 0;
       const bounce = ex && ((b.feature && !ex.feature) || b.era > ex.era); // upgrades bounce
-      if (doAnimate && (popIn || grewFrom || bounce)) growth.push([b.x, b.y]);
-      place(it, ex, popIn, grewFrom, bounce);
+      if (doAnimate && (popIn || grewFrom || bounce)) {
+        const h = b.floors * FLOOR_H + (b.feature ? 0.4 : 0);
+        growth.push({ x: b.x, z: b.y, h, go: (delay) => place(it, ex, popIn, grewFrom, bounce, delay) });
+      } else place(it, ex, popIn, grewFrom, bounce);
     }
 
     for (const d of town.details) {
@@ -522,7 +551,7 @@ export function createTown(container) {
         id: d.id, kind: 'd', sig, chunk: chunkKey(d.x, d.y), habitId: d.habitId,
         local: detailGeometry(d), world: null, temp: null,
       };
-      if (doAnimate && !ex) focusAt = focusAt || { x: d.x, y: d.y };
+      if (doAnimate && !ex) focusAt = focusAt || { x: d.x + (d.ox || 0), z: d.y + (d.oy || 0), h: 0.4 };
       place(it, ex, !ex, 0, false);
     }
 
@@ -535,8 +564,8 @@ export function createTown(container) {
         id: l.id, kind: 'c', sig, chunk: chunkKey(Math.floor(l.x), Math.floor(l.y)), habitId: null,
         local: landmarkGeometry(l), world: null, temp: null,
       };
-      if (doAnimate && !ex) growth.push([l.x, l.y]);
-      place(it, ex, !ex, 0, false);
+      if (doAnimate && !ex) growth.push({ x: l.x, z: l.y, h: 1.6, go: (delay) => place(it, ex, true, 0, false, delay) });
+      else place(it, ex, !ex, 0, false);
     }
 
     // People from the start; cars once it's a town; buses once it's a city.
@@ -546,6 +575,29 @@ export function createTown(container) {
       car: c >= 150 ? Math.round(3 + (c - 150) / 12) : 0,
       bus: c >= 400 ? Math.round(1 + (c - 400) / 120) : 0,
     });
+
+    if (growth.length) {
+      // Group pieces on the same spot, then visit them nearest-first.
+      const stops = [];
+      for (const g of growth) {
+        const o = stops.find((q) => Math.hypot(q.x - g.x, q.z - g.z) < 1.2);
+        if (o) {
+          o.items.push(g);
+          o.h = Math.max(o.h, g.h);
+        } else stops.push({ x: g.x, z: g.z, h: g.h, items: [g] });
+      }
+      const route = [];
+      let from = { x: controls.target.x, z: controls.target.z };
+      const far = (o) => Math.hypot(o.x - from.x, o.z - from.z);
+      while (stops.length) {
+        let best = 0;
+        stops.forEach((o, i) => far(o) < far(stops[best]) && (best = i));
+        from = stops.splice(best, 1)[0];
+        route.push(from);
+      }
+      const arrivals = tourOf(route);
+      route.forEach((o, i) => o.items.forEach((g) => g.go(Math.max(0, arrivals[i] - RISE_EARLY))));
+    } else if (focusAt) tourOf([focusAt]);
 
     for (const [id, it] of items) {
       if (seen.has(id)) continue;
@@ -557,12 +609,6 @@ export function createTown(container) {
 
     for (const key of dirty) rebuildChunk(key);
     applyLights();
-    if (growth.length) {
-      const cx = growth.reduce((n, [x]) => n + x, 0) / growth.length;
-      const cz = growth.reduce((n, [, y]) => n + y, 0) / growth.length;
-      const spread = Math.max(...growth.map(([x, y]) => Math.hypot(x - cx, y - cz)));
-      focus(cx, cz, spread);
-    } else if (focusAt) focus(focusAt.x, focusAt.y);
     renderer.shadowMap.needsUpdate = true;
     kick(doAnimate ? 1500 : 50);
   }
@@ -575,5 +621,5 @@ export function createTown(container) {
   setTime();
   resize();
   const skyColor = () => `#${scene.background.getHexString()}`;
-  return { update, setTime, setInsetBottom, setPaused, recenter, skyColor, kick };
+  return { update, setTime, setInsetBottom, setPaused, recenter, skyColor, kick, tourLeft };
 }

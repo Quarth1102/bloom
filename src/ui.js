@@ -57,7 +57,7 @@ function row(h, logs, today, offToday) {
   return `
     <li class="habit ${p.done ? 'is-done' : ''} ${offToday ? 'is-off' : ''}" style="--c:${color}">
       <button class="log" data-log="${h.id}" ${offToday ? 'disabled' : ''}
-        aria-label="Log ${esc(h.name)}">${ring(p.count, p.target, p.done)}</button>
+        aria-label="${p.done ? 'Untick' : 'Log'} ${esc(h.name)}">${ring(p.count, p.target, p.done)}</button>
       <button class="info" data-edit="${h.id}" aria-label="Edit ${esc(h.name)}">
         <span class="name"><i class="swatch"></i><span>${esc(h.name)}</span></span>
         ${h.cue ? `<span class="cue">After I ${esc(h.cue.replace(/^after i\s*/i, ''))}</span>` : ''}
