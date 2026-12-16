@@ -397,9 +397,13 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
       reloading = true;
       location.reload();
     });
-    const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') reg.update().catch(() => {});
-    });
+    try {
+      const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reg.update().catch(() => {});
+      });
+    } catch {
+      // Some hosts (embedded previews) don't allow offline support; the app works without it.
+    }
   });
 }
