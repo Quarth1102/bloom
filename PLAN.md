@@ -167,7 +167,7 @@ Each step ends with something you can open on your phone.
 
 ## Update: two pages, goals and to-dos
 
-- Two pages with a floating tab bar: **Actions** (opens first) and **City**.
+- Two pages with a floating tab bar: **City** (opens first) and **Actions**.
 - Actions has three lists: Habits, Goals, To-dos.
 - Difficulty decides how much an item builds: easy 1, medium 3, hard 5. Habits and to-dos both have it; each habit log stores its size, so changing difficulty only affects new buildings.
 - Reaching a goal builds 10 buildings at once (taller, with a roof feature on the first).

@@ -315,7 +315,7 @@ $('kinds').addEventListener('click', (e) => {
 
 // ---------- Pages: Actions and City ----------
 const TABBAR_SPACE = 96; // room the tab bar takes at the bottom of the City
-let page = 'actions';
+let page = 'city';
 function showPage(next) {
   page = next;
   document.body.dataset.page = next;
@@ -332,7 +332,7 @@ document.querySelector('.tabbar').addEventListener('click', (e) => {
   const b = e.target.closest('[data-page]');
   if (b) showPage(b.dataset.page);
 });
-showPage('actions');
+showPage('city');
 
 // Last line of defence against iOS dragging the whole page: block touch
 // scrolling anywhere except inside a list or sheet that can actually scroll.
