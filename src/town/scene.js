@@ -183,7 +183,11 @@ export function createTown(container) {
         agents.step(dt, now / 1000);
         stepBirds(now / 1000);
       }
-      if (!calm && !controls.autoRotate && resumeSpin && now > resumeSpin) controls.autoRotate = true;
+      if (!calm && !controls.autoRotate && resumeSpin && now > resumeSpin) {
+        controls.autoRotate = true;
+        resumeSpin = 0;
+        settleToMiddle();
+      }
       if (anims.length) renderer.shadowMap.needsUpdate = true;
       controls.update(dt);
       renderer.render(scene, camera);
@@ -249,13 +253,32 @@ export function createTown(container) {
   }
 
   // ---------- Camera ----------
+  const HOME = new THREE.Vector3(0, 0.3, 0); // the middle of the plot
   let homeDist = 20;
+  // The idle spin always circles the whole city from the middle: if the camera
+  // was left somewhere else, glide back to the home view, keeping the angle.
+  function settleToMiddle() {
+    const fromD = camera.position.distanceTo(controls.target);
+    if (controls.target.distanceTo(HOME) < 0.05 && Math.abs(fromD - homeDist) < 0.1) return;
+    const id = ++tourId;
+    const fromT = controls.target.clone();
+    const at = new THREE.Vector3();
+    animate(1600, (t) => {
+      if (id !== tourId) return;
+      const dir = camera.position.clone().sub(controls.target).normalize(); // keeps the spin's angle
+      const e = easeInOut(t);
+      at.lerpVectors(fromT, HOME, e);
+      controls.target.copy(at);
+      camera.position.copy(at).addScaledVector(dir, fromD + (homeDist - fromD) * e);
+    });
+  }
+
   // Glide back to the starting view.
   function recenter() {
     tourId++;
     tourEnd = 0;
     const fromT = controls.target.clone();
-    const home = new THREE.Vector3(0, 0.3, 0);
+    const home = HOME;
     const fromP = camera.position.clone();
     const toP = home.clone().add(new THREE.Vector3(9, 9, 11).normalize().multiplyScalar(homeDist));
     animate(900, (t) => {
@@ -320,7 +343,7 @@ export function createTown(container) {
       keys.push({ t, p, d });
     });
     t += OUT;
-    keys.push({ t, p: fromT, d: fromD, out: true });
+    keys.push({ t, p: HOME, d: fromD, out: true }); // always finish on the middle
     const total = t;
     controls.autoRotate = false;
     resumeSpin = performance.now() + total + 3000;
@@ -372,7 +395,7 @@ export function createTown(container) {
       const goingIn = ms < IN;
       const e = easeInOut(goingIn ? ms / IN : (ms - IN) / OUT);
       if (goingIn) at.lerpVectors(fromT, toT, e);
-      else at.lerpVectors(toT, fromT, e);
+      else at.lerpVectors(toT, HOME, e); // always finish on the middle
       const d = goingIn ? fromD + (nearD - fromD) * e : nearD + (fromD - nearD) * e;
       controls.target.copy(at);
       camera.position.copy(at).addScaledVector(dir, d);
