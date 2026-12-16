@@ -10,18 +10,22 @@ export const esc = (s) =>
 
 // ---------- Habit list ----------
 
-function ring(color, count, target, done) {
-  const r = 18;
+const ICON_PLUS = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>';
+const ICON_MINUS = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12h13"/></svg>';
+
+function ring(count, target, done) {
+  const r = 17;
   const c = 2 * Math.PI * r;
   const frac = Math.min(1, count / target);
-  const label = done ? '✓' : target > 1 ? count : '';
+  const inner = done
+    ? `<circle cx="20" cy="20" r="${r + 1.2}" class="ring-done"/><path class="ring-check" d="M13.5 20.5l4.2 4.2 8.3-8.6"/>`
+    : target > 1 ? `<text x="20" y="20.5">${count}</text>` : '';
   return `
-    <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
-      <circle cx="22" cy="22" r="${r}" class="ring-track"/>
-      <circle cx="22" cy="22" r="${r}" class="ring-fill" stroke="${color}"
+    <svg class="ring" viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r="${r}" class="ring-track"/>
+      <circle cx="20" cy="20" r="${r}" class="ring-fill"
         stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - frac)}"/>
-      ${done ? `<circle cx="22" cy="22" r="13" fill="${color}"/>` : ''}
-      <text x="22" y="23">${label}</text>
+      ${inner}
     </svg>`;
 }
 
@@ -45,9 +49,9 @@ function row(h, logs, today, offToday) {
   return `
     <li class="habit ${p.done ? 'is-done' : ''} ${offToday ? 'is-off' : ''}" style="--c:${color}">
       <button class="log" data-log="${h.id}" ${offToday ? 'disabled' : ''}
-        aria-label="Log ${esc(h.name)}">${ring(color, p.count, p.target, p.done)}</button>
+        aria-label="Log ${esc(h.name)}">${ring(p.count, p.target, p.done)}</button>
       <button class="info" data-edit="${h.id}" aria-label="Edit ${esc(h.name)}">
-        <span class="name">${esc(h.name)}</span>
+        <span class="name"><i class="swatch"></i><span>${esc(h.name)}</span></span>
         ${h.cue ? `<span class="cue">After I ${esc(h.cue.replace(/^after i\s*/i, ''))}</span>` : ''}
         ${meta ? `<span class="meta">${meta}</span>` : ''}
       </button>
@@ -60,18 +64,20 @@ export function renderList(el, state, today) {
     el.innerHTML = `
       <div class="empty">
         <p class="hint">Your town starts here.</p>
-        <p class="sub">Add your first habit to lay the first stone.</p>
-        <button class="primary" data-new>Add a habit</button>
+        <p class="sub">Add a habit. Each time you do it, the town grows.</p>
+        <button class="primary" data-new>Add your first habit</button>
       </div>`;
-    return;
+    return { done: 0, total: 0 };
   }
   const on = habits.filter((h) => isActiveDay(h, today));
   const off = habits.filter((h) => !isActiveDay(h, today));
   el.innerHTML = `
     ${on.length ? `<ul class="habits">${on.map((h) => row(h, state.log, today, false)).join('')}</ul>`
       : `<p class="sub center">Nothing scheduled today. Enjoy the rest.</p>`}
-    ${off.length ? `<h3 class="section">Not today</h3>
+    ${off.length ? `<h3 class="section eyebrow">Not today</h3>
       <ul class="habits">${off.map((h) => row(h, state.log, today, true)).join('')}</ul>` : ''}`;
+  const done = on.filter((h) => progress(h, state.log, today).done).length;
+  return { done, total: on.length };
 }
 
 // ---------- Add / edit sheet ----------
@@ -88,8 +94,11 @@ export function openSheet({ habit, todayLogs = 0, onSave, onArchive, onUndo }) {
   backdrop.className = 'sheet-backdrop';
   backdrop.innerHTML = `
     <form class="sheet" novalidate>
-      <span class="grip"></span>
-      <h2>${editing ? 'Edit habit' : 'New habit'}</h2>
+      <div class="sheet-head">
+        <button type="button" class="ghost" data-cancel>Cancel</button>
+        <h2>${editing ? 'Edit habit' : 'New habit'}</h2>
+        <button type="submit" class="text-accent">${editing ? 'Save' : 'Add'}</button>
+      </div>
 
       <label class="field">
         <span>Name</span>
@@ -125,24 +134,19 @@ export function openSheet({ habit, todayLogs = 0, onSave, onArchive, onUndo }) {
         <button type="button" class="switch" role="switch" data-repeat></button>
       </div>
       <div class="stepper" data-stepper>
-        <button type="button" data-step="-1" aria-label="Fewer">−</button>
+        <button type="button" data-step="-1" aria-label="Fewer">${ICON_MINUS}</button>
         <output data-target></output>
-        <button type="button" data-step="1" aria-label="More">+</button>
+        <button type="button" data-step="1" aria-label="More">${ICON_PLUS}</button>
         <span data-per></span>
       </div>
 
       ${editing ? `
         <div class="today-logs">
-          <span>Logged today: <b data-today>${todayLogs}</b></span>
+          <span>Logged today <b data-today>${todayLogs}</b></span>
           <button type="button" class="link" data-undo ${todayLogs ? '' : 'disabled'}>Remove last log</button>
         </div>` : ''}
 
-      <div class="actions">
-        ${editing ? '<button type="button" class="ghost danger" data-archive>Archive</button>' : ''}
-        <span class="spacer"></span>
-        <button type="button" class="ghost" data-cancel>Cancel</button>
-        <button type="submit" class="primary">Save</button>
-      </div>
+      ${editing ? '<button type="button" class="quiet-danger" data-archive>Archive habit</button>' : ''}
     </form>`;
 
   const form = backdrop.querySelector('form');
@@ -163,7 +167,7 @@ export function openSheet({ habit, todayLogs = 0, onSave, onArchive, onUndo }) {
 
   function close() {
     backdrop.classList.remove('open');
-    setTimeout(() => backdrop.remove(), 200);
+    setTimeout(() => backdrop.remove(), 450);
   }
 
   form.addEventListener('click', (e) => {
@@ -227,8 +231,11 @@ export function openSettings({ archived, onExport, onImport, onRestore }) {
   backdrop.className = 'sheet-backdrop';
   backdrop.innerHTML = `
     <div class="sheet">
-      <span class="grip"></span>
-      <h2>Settings</h2>
+      <div class="sheet-head">
+        <span></span>
+        <h2>Settings</h2>
+        <button type="button" class="text-accent" data-close>Done</button>
+      </div>
 
       <div class="field">
         <span>Backup</span>
@@ -249,15 +256,11 @@ export function openSettings({ archived, onExport, onImport, onRestore }) {
           : '<small>None. Archived habits keep their buildings in your town.</small>'}
       </div>
 
-      <div class="actions">
-        <span class="spacer"></span>
-        <button type="button" class="primary" data-close>Done</button>
-      </div>
     </div>`;
 
   const close = () => {
     backdrop.classList.remove('open');
-    setTimeout(() => backdrop.remove(), 200);
+    setTimeout(() => backdrop.remove(), 450);
   };
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop || e.target.closest('[data-close]')) close();

@@ -64,9 +64,12 @@ function render({ animate = false } = {}) {
   const now = new Date();
   const { completions, population } = getTown();
   const stage = STAGES.find(([min]) => completions >= min)[1];
-  $('stage').textContent = `${stage} · pop. ${population.toLocaleString()}`;
-  $('today-label').textContent = now.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
-  renderList($('list'), state, now);
+  $('stage').textContent = population
+    ? `${stage} · ${population.toLocaleString()} ${population === 1 ? 'resident' : 'residents'}`
+    : stage;
+  const { done, total } = renderList($('list'), state, now);
+  const date = now.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  $('today-label').textContent = total ? `${date} · ${done} of ${total} done` : date;
   drawTown(animate);
 }
 
@@ -207,6 +210,10 @@ $('gear').addEventListener('click', settings);
 
 // ---------- Drawer: tap the handle, or drag it with your finger ----------
 const drawer = $('drawer');
+// The toast floats just above the drawer, wherever it is.
+new ResizeObserver(() =>
+  document.documentElement.style.setProperty('--drawer-h', `${drawer.offsetHeight}px`),
+).observe(drawer);
 const list = $('list');
 const vh = () => window.innerHeight;
 const OPEN = 0.86;
