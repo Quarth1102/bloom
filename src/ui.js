@@ -411,6 +411,7 @@ export function openSettings({ archived, onExport, onImport, onRestore }) {
           : '<small>None. Archived habits keep their buildings in your town.</small>'}
       </div>
 
+      <p class="build">Bloom · version ${__BUILD__} · ${__BUILT_AT__} UTC</p>
     </div>`;
 
   const close = () => {

@@ -684,3 +684,5 @@ body[data-page='city'] #app > .page-actions { opacity: 0; transform: scale(0.98)
 }
 .teaser .icon { width: 15px; height: 15px; color: var(--accent); fill: var(--accent-soft); }
 .teaser[hidden] { display: none; }
+
+.build { text-align: center; font-size: 0.72rem; color: var(--ink-3); padding-top: 0.4rem; }

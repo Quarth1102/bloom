@@ -386,6 +386,20 @@ document.addEventListener('visibilitychange', () => {
 render();
 
 // Offline support + home-screen install.
+// Updates: check for a new version whenever the app comes back to the front,
+// and reload once the new version has taken over, so you never get stuck on an old one.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js'));
+  window.addEventListener('load', async () => {
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      location.reload();
+    });
+    const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reg.update().catch(() => {});
+    });
+  });
 }
