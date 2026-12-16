@@ -300,12 +300,13 @@ export function createTown(container) {
     const offset = camera.position.clone().sub(fromT);
     const fromD = offset.length();
     const dir = offset.normalize();
-    const many = stops.length > 4;
-    const IN = 1100;
-    // Each stop: arrive, a beat, the building pops up (650 ms), a beat, move on.
-    const HOP = many ? 700 : 850;
-    const HOLD = stops.length === 1 ? 1500 : many ? 1050 : 1200;
-    const OUT = 1300;
+    // One building gets the full moment: arrive, a beat, it pops up, a beat.
+    // Several get a quick fly-through: each pops as the camera passes over.
+    const solo = stops.length === 1;
+    const IN = solo ? 1100 : 800;
+    const HOP = 350;
+    const HOLD = solo ? 1500 : 300;
+    const OUT = solo ? 1300 : 1000;
     const keys = [{ t: 0, p: fromT, d: fromD, out: true }];
     const arrivals = [];
     let t = IN;
@@ -343,6 +344,46 @@ export function createTown(container) {
     return arrivals;
   }
   const RISE_AFTER = 200; // the camera settles first, then the building pops up
+
+  // A goal's buildings: glide in toward them, then pop them up one after
+  // another while the camera pulls back out, so you see the whole cluster land.
+  // Returns when each one should pop, in ms from now.
+  function revealOf(points) {
+    const id = ++tourId;
+    const fromT = controls.target.clone();
+    const offset = camera.position.clone().sub(fromT);
+    const fromD = offset.length();
+    const dir = offset.normalize();
+    const cx = points.reduce((n, o) => n + o.x, 0) / points.length;
+    const cz = points.reduce((n, o) => n + o.z, 0) / points.length;
+    const spread = Math.max(...points.map((o) => Math.hypot(o.x - cx, o.z - cz)));
+    const toT = new THREE.Vector3(cx, 0.6, cz);
+    const nearD = Math.min(fromD, Math.max(controls.minDistance + 2, 6 + spread * 1.8));
+    const IN = 900;
+    const OUT = 1600;
+    const total = IN + OUT;
+    controls.autoRotate = false;
+    resumeSpin = performance.now() + total + 3000;
+    tourEnd = performance.now() + total;
+    const at = new THREE.Vector3();
+    animate(total, (u) => {
+      if (id !== tourId) return;
+      const ms = u * total;
+      const goingIn = ms < IN;
+      const e = easeInOut(goingIn ? ms / IN : (ms - IN) / OUT);
+      if (goingIn) at.lerpVectors(fromT, toT, e);
+      else at.lerpVectors(toT, fromT, e);
+      const d = goingIn ? fromD + (nearD - fromD) * e : nearD + (fromD - nearD) * e;
+      controls.target.copy(at);
+      camera.position.copy(at).addScaledVector(dir, d);
+    });
+    // Nearest the middle first, so the cluster blooms outward.
+    const order = points.map((o, i) => [Math.hypot(o.x - cx, o.z - cz), i]).sort((a, b) => a[0] - b[0]);
+    const gap = Math.min(110, 1000 / points.length);
+    const when = [];
+    order.forEach(([, i], k) => (when[i] = IN - 100 + k * gap));
+    return when;
+  }
 
   // ---------- Items and chunks ----------
   const chunkKey = (x, y) => `${Math.floor(x / CHUNK)},${Math.floor(y / CHUNK)}`;
@@ -488,7 +529,7 @@ export function createTown(container) {
     sapling.visible = town.buildings.length === 0;
 
     const seen = new Set();
-    const place = (it, ex, popIn, grewFrom, bounce, delay = 750) => {
+    const place = (it, ex, popIn, grewFrom, bounce, delay = 750, dur = 650) => {
       if (ex) {
         chunks.get(ex.chunk)?.ids.delete(ex.id);
         dirty.add(ex.chunk);
@@ -504,13 +545,13 @@ export function createTown(container) {
       const done = () => settle(it);
       if (popIn) {
         g.scale.setScalar(0.001);
-        animate(650, (t) => {
+        animate(dur, (t) => {
           g.scale.setScalar(Math.max(0.001, easeOutBack(t)));
           if (t >= 1) done();
         }, delay);
       } else if (grewFrom) {
         g.scale.y = grewFrom;
-        animate(650, (t) => {
+        animate(dur, (t) => {
           g.scale.y = grewFrom + (1 - grewFrom) * easeOutBack(t);
           if (t >= 1) done();
         }, delay);
@@ -539,7 +580,8 @@ export function createTown(container) {
       const bounce = ex && ((b.feature && !ex.feature) || b.era > ex.era); // upgrades bounce
       if (doAnimate && (popIn || grewFrom || bounce)) {
         const h = b.floors * FLOOR_H + (b.feature ? 0.4 : 0);
-        growth.push({ x: b.x, z: b.y, h, go: (delay) => place(it, ex, popIn, grewFrom, bounce, delay) });
+        const goal = String(b.habitId).startsWith('goal:');
+        growth.push({ x: b.x, z: b.y, h, goal, go: (delay, dur) => place(it, ex, popIn, grewFrom, bounce, delay, dur) });
       } else place(it, ex, popIn, grewFrom, bounce);
     }
 
@@ -565,7 +607,7 @@ export function createTown(container) {
         id: l.id, kind: 'c', sig, chunk: chunkKey(Math.floor(l.x), Math.floor(l.y)), habitId: null,
         local: landmarkGeometry(l), world: null, temp: null,
       };
-      if (doAnimate && !ex) growth.push({ x: l.x, z: l.y, h: 1.6, go: (delay) => place(it, ex, true, 0, false, delay) });
+      if (doAnimate && !ex) growth.push({ x: l.x, z: l.y, h: 1.6, go: (delay, dur) => place(it, ex, true, 0, false, delay, dur) });
       else place(it, ex, !ex, 0, false);
     }
 
@@ -577,7 +619,10 @@ export function createTown(container) {
       bus: c >= 400 ? Math.round(1 + (c - 400) / 120) : 0,
     });
 
-    if (growth.length) {
+    if (growth.some((g) => g.goal)) {
+      const when = revealOf(growth);
+      growth.forEach((g, i) => g.go(when[i], 550));
+    } else if (growth.length) {
       // Group pieces on the same spot, then visit them nearest-first.
       const stops = [];
       for (const g of growth) {
@@ -597,7 +642,8 @@ export function createTown(container) {
         route.push(from);
       }
       const arrivals = tourOf(route);
-      route.forEach((o, i) => o.items.forEach((g) => g.go(arrivals[i] + RISE_AFTER)));
+      const solo = route.length === 1;
+      route.forEach((o, i) => o.items.forEach((g) => g.go(arrivals[i] + (solo ? RISE_AFTER : 60), solo ? 650 : 450)));
     } else if (focusAt) tourOf([focusAt]);
 
     for (const [id, it] of items) {

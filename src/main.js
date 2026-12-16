@@ -399,7 +399,7 @@ function showGrowth() {
     t.back = setTimeout(() => {
       if (tour === t && page === 'city') showPage('actions');
       if (tour === t) tour = null;
-    }, left ? left + 150 : 2000);
+    }, left ? left + 50 : 2000);
   }, 450);
 }
 $('town').addEventListener('pointerdown', cancelTour);
