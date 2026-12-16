@@ -503,7 +503,10 @@ export function createTown(container) {
   }
 
   // ---------- Keep the scene in step with the layout ----------
-  function update(town, newStatuses, { animate: doAnimate = false } = {}) {
+  // `fresh` names what the last actions added ('new') or grew ('grow'). Those
+  // always animate, even if the scene never saw them go away (an untick or an
+  // undo while you were on Actions), and they're what the camera visits.
+  function update(town, newStatuses, { animate: doAnimate = false, fresh = null } = {}) {
     statuses = newStatuses;
     let focusAt = null;
     const growth = []; // new or grown buildings and landmarks, visited one by one
@@ -592,16 +595,20 @@ export function createTown(container) {
       const shut = !!statuses.get(b.habitId)?.shut;
       const sig = [b.x, b.y, b.turns, b.style, b.color, b.floors, b.feature, b.variant, b.era, shut].join('|');
       const ex = items.get(b.id);
-      if (ex && ex.sig === sig) continue;
+      const force = doAnimate && fresh ? fresh.get(b.id) : undefined;
+      if (ex && ex.sig === sig && !force) continue;
       const it = {
         id: b.id, kind: 'b', sig, chunk: chunkKey(b.x, b.y), habitId: b.habitId,
         local: buildingGeometry(b, { shut }), world: null, floors: b.floors, feature: b.feature, era: b.era, temp: null,
       };
-      const popIn = !ex;
-      const sameEra = ex && ex.era === b.era;
-      const grewFrom = sameEra && b.floors > ex.floors ? ex.floors / b.floors : 0;
-      const bounce = ex && ((b.feature && !ex.feature) || b.era > ex.era); // upgrades bounce
-      if (doAnimate && (popIn || grewFrom || bounce)) {
+      const popIn = !ex || force === 'new';
+      const gainedFeature = !popIn && b.feature && !ex.feature;
+      let grewFrom = !popIn && ex.era === b.era && b.floors > ex.floors ? ex.floors / b.floors : 0;
+      // Grown, but the scene already shows it at full height: grow the top floor again.
+      if (!popIn && !grewFrom && !gainedFeature && force === 'grow' && b.floors > 1) grewFrom = (b.floors - 1) / b.floors;
+      const bounce = !popIn && !grewFrom && (force === 'grow' || gainedFeature || b.era > ex.era); // upgrades bounce
+      const visit = fresh ? !!force : popIn || grewFrom || bounce;
+      if (doAnimate && visit) {
         const h = b.floors * FLOOR_H + (b.feature ? 0.4 : 0);
         const goal = String(b.habitId).startsWith('goal:');
         growth.push({ x: b.x, z: b.y, h, goal, go: (delay, dur) => place(it, ex, popIn, grewFrom, bounce, delay, dur) });
@@ -625,12 +632,13 @@ export function createTown(container) {
       seen.add(l.id);
       const sig = [l.kind, l.x, l.y, l.turns].join('|');
       const ex = items.get(l.id);
-      if (ex && ex.sig === sig) continue;
+      const force = doAnimate && fresh ? fresh.get(l.id) : undefined;
+      if (ex && ex.sig === sig && !force) continue;
       const it = {
         id: l.id, kind: 'c', sig, chunk: chunkKey(Math.floor(l.x), Math.floor(l.y)), habitId: null,
         local: landmarkGeometry(l), world: null, temp: null,
       };
-      if (doAnimate && !ex) growth.push({ x: l.x, z: l.y, h: 1.6, go: (delay, dur) => place(it, ex, true, 0, false, delay, dur) });
+      if (doAnimate && (fresh ? force : !ex)) growth.push({ x: l.x, z: l.y, h: 1.6, go: (delay, dur) => place(it, ex, true, 0, false, delay, dur) });
       else place(it, ex, !ex, 0, false);
     }
 
@@ -642,6 +650,11 @@ export function createTown(container) {
       bus: c >= 400 ? Math.round(1 + (c - 400) / 120) : 0,
     });
 
+    if (growth.length) {
+      // A plain record of each tour on the element, handy for checking it ran.
+      container.dataset.tours = String(+(container.dataset.tours || 0) + 1);
+      container.dataset.stops = String(growth.length);
+    }
     if (growth.some((g) => g.goal)) {
       const when = revealOf(growth);
       growth.forEach((g, i) => g.go(when[i], 550));

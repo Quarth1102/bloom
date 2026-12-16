@@ -68,7 +68,8 @@ let drawnVersion = -1;
 let seenCompletions = null;
 function drawTown(animate) {
   if (!town || page !== 'city') return;
-  town.update(getTown(), statuses(new Date()), { animate: animate && drawnVersion !== -1 });
+  town.update(getTown(), statuses(new Date()), { animate: animate && drawnVersion !== -1, fresh });
+  fresh = new Map();
   drawnVersion = version;
   seenCompletions = getTown().completions;
   updateBadge();
@@ -120,9 +121,32 @@ function renderCityHeader() {
 }
 
 function commit(opts) {
+  const before = snapshot();
   version++;
   save(state);
+  noteGrowth(before);
   render(opts);
+}
+
+// What each change added to the city, so the City can animate exactly those
+// pieces next time it's drawn, even if it never saw them disappear first.
+let fresh = new Map(); // id -> 'new' | 'grow'
+function snapshot() {
+  const t = getTown();
+  const m = new Map();
+  for (const b of t.buildings) m.set(b.id, [b.floors, !!b.feature]);
+  for (const l of t.landmarks) m.set(l.id, [0, false]);
+  return m;
+}
+function noteGrowth(before) {
+  const after = snapshot();
+  for (const [id, [floors, feature]] of after) {
+    const was = before.get(id);
+    if (!was) fresh.set(id, 'new');
+    else if (floors > was[0] || (feature && !was[1])) fresh.set(id, fresh.get(id) === 'new' ? 'new' : 'grow');
+    else if (floors < was[0] || (!feature && was[1])) fresh.delete(id); // an untick took it back
+  }
+  for (const id of fresh.keys()) if (!after.has(id)) fresh.delete(id);
 }
 
 // ---------- Toast with undo ----------
@@ -132,8 +156,13 @@ function toast(text, undo) {
   $('toast-text').textContent = text;
   $('toast-undo').hidden = !undo;
   $('toast-undo').onclick = () => {
+    // Undo calls off a tour for what's being undone; if the City is already
+    // showing for it, head straight back to Actions.
+    const touring = !!tour;
+    cancelTour();
     undo();
     hideToast();
+    if (touring && page === 'city') showPage('actions');
   };
   t.hidden = false;
   requestAnimationFrame(() => t.classList.add('show'));
@@ -165,7 +194,8 @@ function logHabit(id) {
     const lost = buildingsBefore - getTown().completions;
     toast(lost ? `${h.name} unticked · −${lost} from your city` : `${h.name} unticked`, () => {
       addLog(state, id, new Date());
-      commit();
+      commit({ animate: true });
+      if (lost) showGrowth();
     });
     return;
   }
@@ -399,7 +429,7 @@ function showGrowth() {
     t.back = setTimeout(() => {
       if (tour === t && page === 'city') showPage('actions');
       if (tour === t) tour = null;
-    }, left ? left + 50 : 2000);
+    }, left ? left + 50 : 900);
   }, 450);
 }
 $('town').addEventListener('pointerdown', cancelTour);
