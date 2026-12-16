@@ -1,6 +1,7 @@
 // Drawing the habit list and the add/edit sheet.
 import { PALETTE, ALL_DAYS } from './habits.js';
 import { progress, streak, missedInRow, isActiveDay, isAnytime } from './schedule.js';
+import { sizeOf, GOAL_SIZE, DIFFICULTIES, canUndo } from './tasks.js';
 
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -40,6 +41,13 @@ function metaLine(h, p, s, missed) {
   return parts.join(' · ');
 }
 
+const plural = (n) => `${n} building${n === 1 ? '' : 's'}`;
+const DIFF_LABEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+// "+3": how many buildings finishing this adds to the city.
+const yieldChip = (n) => `<span class="yield" aria-label="Builds ${plural(n)}">+${n}</span>`;
+const shortDate = (stamp) =>
+  new Date(stamp.slice(0, 10) + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
 function row(h, logs, today, offToday) {
   const p = progress(h, logs, today);
   const s = streak(h, logs, today);
@@ -55,37 +63,114 @@ function row(h, logs, today, offToday) {
         ${h.cue ? `<span class="cue">After I ${esc(h.cue.replace(/^after i\s*/i, ''))}</span>` : ''}
         ${meta ? `<span class="meta">${meta}</span>` : ''}
       </button>
+      ${yieldChip(sizeOf(h.difficulty))}
     </li>`;
 }
 
-export function renderList(el, state, today) {
+// A goal or to-do row: tap the ring to finish it, tap the name to edit it.
+function itemRow(kind, item, n, meta) {
+  const done = !!item.doneAt;
+  return `
+    <li class="habit ${done ? 'is-done' : ''}">
+      <button class="log" data-done="${kind}:${item.id}" aria-label="${done ? 'Undo' : 'Finish'} ${esc(item.name)}">${ring(done ? 1 : 0, 1, done)}</button>
+      <button class="info" data-open="${kind}:${item.id}" aria-label="Edit ${esc(item.name)}">
+        <span class="name"><span>${esc(item.name)}</span></span>
+        ${meta ? `<span class="meta">${meta}</span>` : ''}
+      </button>
+      ${done ? '' : yieldChip(n)}
+    </li>`;
+}
+
+const empty = (hint, sub, label) => `
+  <div class="empty">
+    <p class="hint">${hint}</p>
+    <p class="sub">${sub}</p>
+    <button class="primary" data-new>${label}</button>
+  </div>`;
+
+function renderHabits(state, today) {
   const habits = state.habits.filter((h) => !h.archived);
   if (!habits.length) {
-    el.innerHTML = `
-      <div class="empty">
-        <p class="hint">Your town starts here.</p>
-        <p class="sub">Add a habit. Each time you do it, the town grows.</p>
-        <button class="primary" data-new>Add your first habit</button>
-      </div>`;
-    return { done: 0, total: 0 };
+    return {
+      html: empty('Small things, done often.', 'Each time you finish a habit, your city grows.', 'Add a habit'),
+      summary: '',
+    };
   }
   const on = habits.filter((h) => isActiveDay(h, today));
   const off = habits.filter((h) => !isActiveDay(h, today));
-  el.innerHTML = `
-    ${on.length ? `<ul class="habits">${on.map((h) => row(h, state.log, today, false)).join('')}</ul>`
-      : `<p class="sub center">Nothing scheduled today. Enjoy the rest.</p>`}
-    ${off.length ? `<h3 class="section eyebrow">Not today</h3>
-      <ul class="habits">${off.map((h) => row(h, state.log, today, true)).join('')}</ul>` : ''}`;
   const done = on.filter((h) => progress(h, state.log, today).done).length;
-  return { done, total: on.length };
+  return {
+    html: `
+      ${on.length ? `<ul class="habits">${on.map((h) => row(h, state.log, today, false)).join('')}</ul>`
+        : `<p class="sub center">Nothing scheduled today. Enjoy the rest.</p>`}
+      ${off.length ? `<h3 class="section eyebrow">Not today</h3>
+        <ul class="habits">${off.map((h) => row(h, state.log, today, true)).join('')}</ul>` : ''}`,
+    summary: on.length ? `${done} of ${on.length} done` : '',
+  };
 }
+
+function renderGoals(state, today) {
+  const goals = state.goals || [];
+  if (!goals.length) {
+    return { html: empty('Aim for something bigger.', `Reaching a goal builds ${GOAL_SIZE} buildings at once.`, 'Add a goal'), summary: '' };
+  }
+  const open = goals.filter((g) => !g.doneAt);
+  const done = goals.filter((g) => g.doneAt).sort((a, b) => (a.doneAt < b.doneAt ? 1 : -1));
+  return {
+    html: `
+      ${open.length ? `<ul class="habits">${open.map((g) => itemRow('goal', g, GOAL_SIZE, `Set ${shortDate(g.createdAt)}`)).join('')}</ul>`
+        : `<p class="sub center">Every goal reached. Set the next one.</p>`}
+      ${done.length ? `<h3 class="section eyebrow">Reached</h3>
+        <ul class="habits">${done.map((g) => itemRow('goal', g, GOAL_SIZE, `Reached ${shortDate(g.doneAt)} · ${plural(GOAL_SIZE)}`)).join('')}</ul>` : ''}`,
+    summary: open.length ? `${open.length} in progress` : '',
+  };
+}
+
+function renderTodos(state, today) {
+  const todos = state.todos || [];
+  const open = todos.filter((t) => !t.doneAt);
+  // Finished to-dos stay listed for the day they were done, then tidy themselves away.
+  const doneToday = todos.filter((t) => t.doneAt && canUndo(t, today)).sort((a, b) => (a.doneAt < b.doneAt ? 1 : -1));
+  if (!open.length && !doneToday.length) {
+    return { html: empty('Nothing on your list.', 'Easy builds 1, medium 3, hard 5.', 'Add a to-do'), summary: '' };
+  }
+  return {
+    html: `
+      ${open.length ? `<ul class="habits">${open.map((t) => itemRow('todo', t, sizeOf(t.difficulty), DIFF_LABEL[t.difficulty])).join('')}</ul>`
+        : `<p class="sub center">All clear. Nicely done.</p>`}
+      ${doneToday.length ? `<h3 class="section eyebrow">Done today</h3>
+        <ul class="habits">${doneToday.map((t) => itemRow('todo', t, sizeOf(t.difficulty), `${DIFF_LABEL[t.difficulty]} · ${plural(sizeOf(t.difficulty))}`)).join('')}</ul>` : ''}`,
+    summary: open.length ? `${open.length} to do` : '',
+  };
+}
+
+const RENDERERS = { habits: renderHabits, goals: renderGoals, todos: renderTodos };
+
+// Draws the chosen list. Returns a short summary for the header.
+export function renderList(el, state, today, kind = 'habits') {
+  const { html, summary } = RENDERERS[kind](state, today);
+  el.innerHTML = html;
+  return summary;
+}
+
+// ---------- Difficulty picker (habits and to-dos) ----------
+const diffPicker = () => `
+  <div class="field">
+    <span>Difficulty</span>
+    <div class="seg three" role="radiogroup">
+      ${DIFFICULTIES.map((d) => `<button type="button" data-diff="${d}"><b>${DIFF_LABEL[d]}</b><small>${plural(sizeOf(d))}</small></button>`).join('')}
+    </div>
+  </div>`;
+const syncDiff = (form, diff) =>
+  form.querySelectorAll('[data-diff]').forEach((b) => b.setAttribute('aria-checked', b.dataset.diff === diff));
 
 // ---------- Add / edit sheet ----------
 
 export function openSheet({ habit, todayLogs = 0, onSave, onArchive, onUndo }) {
   const editing = !!habit;
-  const v = habit || { name: '', cue: '', tiny: '', cycle: 'daily', days: ALL_DAYS, target: 1 };
+  const v = habit || { name: '', cue: '', tiny: '', cycle: 'daily', days: ALL_DAYS, target: 1, difficulty: 'easy' };
   let cycle = v.cycle;
+  let diff = v.difficulty || 'easy';
   let days = new Set(v.days);
   let target = v.target;
   let repeat = v.target > 1;
@@ -112,6 +197,8 @@ export function openSheet({ habit, todayLogs = 0, onSave, onArchive, onUndo }) {
         <span>Tiny version <em>optional</em></span>
         <input name="tiny" maxlength="60" placeholder="Read 1 page" value="${esc(v.tiny)}" />
       </label>
+
+      ${diffPicker()}
 
       <div class="field">
         <span>Cycle</span>
@@ -159,6 +246,7 @@ export function openSheet({ habit, todayLogs = 0, onSave, onArchive, onUndo }) {
       !days.size ? 'Anytime: do it whenever you like. It is never counted as missed.'
         : cycle === 'weekly' ? 'Logs only count on these days. Pick none to do it anytime.'
         : 'Off days are skipped, never missed. Pick none to do it anytime.';
+    syncDiff(form, diff);
     $('[data-repeat]').setAttribute('aria-checked', repeat);
     $('[data-stepper]').hidden = !repeat;
     $('[data-target]').textContent = target;
@@ -174,6 +262,7 @@ export function openSheet({ habit, todayLogs = 0, onSave, onArchive, onUndo }) {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.cycle) cycle = b.dataset.cycle;
+    if (b.dataset.diff) diff = b.dataset.diff;
     if (b.dataset.day) {
       const d = +b.dataset.day;
       if (days.has(d)) days.delete(d);
@@ -213,6 +302,7 @@ export function openSheet({ habit, todayLogs = 0, onSave, onArchive, onUndo }) {
       cycle,
       days: [...days],
       target: repeat ? target : 1,
+      difficulty: diff,
     });
     close();
   });
@@ -220,6 +310,71 @@ export function openSheet({ habit, todayLogs = 0, onSave, onArchive, onUndo }) {
   backdrop.addEventListener('click', (e) => e.target === backdrop && close());
 
   sync();
+  document.body.append(backdrop);
+  requestAnimationFrame(() => backdrop.classList.add('open'));
+  if (!editing) setTimeout(() => form.elements.name.focus(), 250);
+}
+
+// ---------- Goal / to-do sheet ----------
+export function openItemSheet({ kind, item, onSave, onDelete }) {
+  const editing = !!item;
+  const isGoal = kind === 'goal';
+  let diff = item?.difficulty || 'easy';
+  const locked = !!item?.doneAt; // a finished to-do keeps its size
+  const noun = isGoal ? 'goal' : 'to-do';
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'sheet-backdrop';
+  backdrop.innerHTML = `
+    <form class="sheet" novalidate>
+      <div class="sheet-head">
+        <button type="button" class="ghost" data-cancel>Cancel</button>
+        <h2>${editing ? `Edit ${noun}` : `New ${noun}`}</h2>
+        <button type="submit" class="text-accent">${editing ? 'Save' : 'Add'}</button>
+      </div>
+
+      <label class="field">
+        <span>${isGoal ? 'Goal' : 'To-do'}</span>
+        <input name="name" maxlength="60" placeholder="${isGoal ? 'Run a half marathon' : 'Call the dentist'}" value="${esc(item?.name || '')}" required />
+      </label>
+
+      ${isGoal
+        ? `<div class="note"><span class="yield big">+${GOAL_SIZE}</span><p>Reaching a goal builds ${GOAL_SIZE} buildings at once, a whole new neighbourhood.</p></div>`
+        : locked ? `<div class="note"><span class="yield big">+${sizeOf(diff)}</span><p>Done. This built ${plural(sizeOf(diff))}.</p></div>` : diffPicker()}
+
+      ${editing && onDelete ? `<button type="button" class="quiet-danger" data-delete>Delete ${noun}</button>` : ''}
+    </form>`;
+
+  const form = backdrop.querySelector('form');
+  const close = () => {
+    backdrop.classList.remove('open');
+    setTimeout(() => backdrop.remove(), 450);
+  };
+  form.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.diff) diff = b.dataset.diff;
+    if ('cancel' in b.dataset) close();
+    if ('delete' in b.dataset && confirm(`Delete "${item.name}"?`)) {
+      onDelete();
+      close();
+    }
+    syncDiff(form, diff);
+  });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = form.elements.name.value.trim();
+    if (!name) {
+      form.elements.name.focus();
+      form.elements.name.classList.add('shake');
+      setTimeout(() => form.elements.name.classList.remove('shake'), 400);
+      return;
+    }
+    onSave({ name, difficulty: diff });
+    close();
+  });
+  backdrop.addEventListener('click', (e) => e.target === backdrop && close());
+  syncDiff(form, diff);
   document.body.append(backdrop);
   requestAnimationFrame(() => backdrop.classList.add('open'));
   if (!editing) setTimeout(() => form.elements.name.focus(), 250);

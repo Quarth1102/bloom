@@ -164,3 +164,12 @@ Each step ends with something you can open on your phone.
 - **Cycles:** daily and weekly in v1; monthly may come later.
 - **Week start:** Sunday, matching the `S M T W T F S` buttons.
 - **Partial logs:** add small details; the log that completes a cycle adds the building.
+
+## Update: two pages, goals and to-dos
+
+- Two pages with a floating tab bar: **Actions** (opens first) and **City**.
+- Actions has three lists: Habits, Goals, To-dos.
+- Difficulty decides how much an item builds: easy 1, medium 3, hard 5. Habits and to-dos both have it; each habit log stores its size, so changing difficulty only affects new buildings.
+- Reaching a goal builds 10 buildings at once (taller, with a roof feature on the first).
+- Finished items can be undone the same day only; after that they are part of the city.
+- New buildings wait until you open the City, then grow in. The City tab shows a "+N" badge until then. The 3D view pauses while hidden.

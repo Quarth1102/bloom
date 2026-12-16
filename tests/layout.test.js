@@ -109,3 +109,24 @@ test('population grows with the town', () => {
   const b = buildTown({ habits: [habit()], log: days('a', 40) });
   assert.ok(a.population > 0 && b.population > a.population);
 });
+
+test('to-dos build 1, 3 or 5 buildings by difficulty; goals build 10', () => {
+  const todo = (id, difficulty) => ({ id, name: id, difficulty, createdAt: '2026-01-01', doneAt: '2026-01-02T10:00' });
+  const sizes = { easy: 1, medium: 3, hard: 5 };
+  for (const [d, n] of Object.entries(sizes)) {
+    const t = buildTown({ habits: [], log: [], todos: [todo('t1', d)], goals: [] });
+    assert.equal(t.buildings.length, n, d);
+    assert.equal(t.completions, n);
+  }
+  const open = buildTown({ habits: [], log: [], todos: [{ ...todo('t2', 'hard'), doneAt: null }], goals: [] });
+  assert.equal(open.buildings.length, 0);
+  const g = buildTown({ habits: [], log: [], todos: [], goals: [{ id: 'g1', name: 'G', createdAt: '2026-01-01', doneAt: '2026-01-03T10:00' }] });
+  assert.equal(g.buildings.length, 10);
+  assert.ok(g.buildings.every((b) => b.floors >= 2));
+});
+
+test('a habit log made at medium size builds 3; older logs keep their size', () => {
+  const log = [{ ...days('a', 1)[0], size: 3 }, ...days('a', 1, 1)];
+  const t = buildTown({ habits: [habit({ difficulty: 'hard' })], log });
+  assert.equal(t.completions, 4); // 3 from the medium log, 1 from the old-style log
+});

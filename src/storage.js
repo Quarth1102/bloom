@@ -1,8 +1,9 @@
 // All Bloom data lives under one localStorage key.
-// Only habits and logs are stored; the town is always redrawn from them.
+// Only habits, logs, goals and to-dos are stored; the town is always redrawn from them.
 export const STORAGE_KEY = 'bloom.v1';
+const DIFFS = ['easy', 'medium', 'hard'];
 
-const emptyState = () => ({ version: 1, habits: [], log: [] });
+const emptyState = () => ({ version: 1, habits: [], log: [], goals: [], todos: [] });
 
 export function load() {
   try {
@@ -39,10 +40,22 @@ export function validate(data) {
       style: ['house', 'tower', 'hall', 'garden'].includes(h.style) ? h.style : 'house',
       createdAt: /^\d{4}-\d{2}-\d{2}$/.test(h.createdAt) ? h.createdAt : '2026-01-01',
       archived: !!h.archived,
+      difficulty: DIFFS.includes(h.difficulty) ? h.difficulty : 'easy',
     }));
   const ids = new Set(habits.map((h) => h.id));
   const log = data.log
     .filter((l) => l && ids.has(l.habitId) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(l.at))
-    .map((l) => ({ habitId: l.habitId, at: l.at.slice(0, 16) }));
-  return { version: 1, habits, log };
+    .map((l) => ({ habitId: l.habitId, at: l.at.slice(0, 16), ...([1, 3, 5].includes(l.size) ? { size: l.size } : {}) }));
+  const stamp = (s) => (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) ? s.slice(0, 16) : null);
+  const day = (s) => (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '2026-01-01');
+  const items = (list) => (Array.isArray(list) ? list : []).filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string');
+  const todos = items(data.todos).map((t) => ({
+    id: t.id,
+    name: t.name.slice(0, 60),
+    difficulty: DIFFS.includes(t.difficulty) ? t.difficulty : 'easy',
+    createdAt: day(t.createdAt),
+    doneAt: stamp(t.doneAt),
+  }));
+  const goals = items(data.goals).map((g) => ({ id: g.id, name: g.name.slice(0, 60), createdAt: day(g.createdAt), doneAt: stamp(g.doneAt) }));
+  return { version: 1, habits, log, goals, todos };
 }

@@ -19,31 +19,54 @@
   </head>
   <body>
     <main id="app">
-      <div class="town" id="town"></div>
-
-      <header class="top">
-        <div class="brand">
-          <h1>Bloom</h1>
-          <p id="stage">Plot</p>
-        </div>
-        <button class="icon-btn" id="gear" aria-label="Settings">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h9.5M18.5 7.5H20M4 16.5h1.5M10.5 16.5H20"/><circle cx="16" cy="7.5" r="2.5"/><circle cx="8" cy="16.5" r="2.5"/></svg>
-        </button>
-      </header>
-
-      <section class="drawer" id="drawer">
-        <button class="handle" id="handle" aria-label="Expand habit list"></button>
-        <div class="drawer-head">
-          <div>
-            <p class="eyebrow" id="today-label"></p>
-            <h2 id="today-title">Today</h2>
+      <!-- City: the town, full screen -->
+      <section class="page page-city" id="page-city" aria-label="City">
+        <div class="town" id="town"></div>
+        <header class="top">
+          <div class="brand">
+            <h1>Bloom</h1>
+            <p id="stage">Plot</p>
           </div>
-          <button class="add" id="add" aria-label="Add habit">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>
-          </button>
-        </div>
-        <div class="drawer-body" id="list"></div>
+        </header>
       </section>
+
+      <!-- Actions: habits, goals and to-dos -->
+      <section class="page page-actions" id="page-actions" aria-label="Actions">
+        <div class="scroll" id="actions-scroll">
+          <header class="actions-head">
+            <div>
+              <p class="eyebrow" id="today-label"></p>
+              <h1>Today</h1>
+            </div>
+            <div class="head-buttons">
+              <button class="icon-btn plain" id="gear" aria-label="Settings">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h9.5M18.5 7.5H20M4 16.5h1.5M10.5 16.5H20"/><circle cx="16" cy="7.5" r="2.5"/><circle cx="8" cy="16.5" r="2.5"/></svg>
+              </button>
+              <button class="add" id="add" aria-label="Add">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>
+              </button>
+            </div>
+          </header>
+          <div class="seg kinds" id="kinds" role="tablist">
+            <button type="button" data-kind="habits" role="tab">Habits</button>
+            <button type="button" data-kind="goals" role="tab">Goals</button>
+            <button type="button" data-kind="todos" role="tab">To-dos</button>
+          </div>
+          <div id="list"></div>
+        </div>
+      </section>
+
+      <nav class="tabbar" aria-label="Pages">
+        <button type="button" data-page="actions" aria-label="Actions">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6.5h10M9.5 12h10M9.5 17.5h10"/><path d="M4 6.5l1.2 1.2L7.3 5.5M4 12l1.2 1.2 2.1-2.2M4 17.5l1.2 1.2 2.1-2.2"/></svg>
+          <span>Actions</span>
+        </button>
+        <button type="button" data-page="city" aria-label="City">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20h17M5.5 20V10.5l4-3 4 3V20M13.5 20V5.5h5V20M8 13.5h3M8 16.5h3M15.5 9h1M15.5 12h1M15.5 15h1"/></svg>
+          <span>City</span>
+          <b class="badge" id="city-badge" hidden></b>
+        </button>
+      </nav>
     </main>
 
     <div class="toast" id="toast" role="status" hidden>

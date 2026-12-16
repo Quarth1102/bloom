@@ -2,7 +2,11 @@ import './style.css';
 import { load, save, validate } from './storage.js';
 import { addHabit, updateHabit, archiveHabit, restoreHabit, addLog, logsToday, removeLastLogToday } from './habits.js';
 import { progress, missedInRow, dateKey } from './schedule.js';
-import { renderList, openSheet, openSettings } from './ui.js';
+import { renderList, openSheet, openItemSheet, openSettings } from './ui.js';
+import {
+  addTodo, updateTodo, completeTodo, reopenTodo, deleteTodo,
+  addGoal, updateGoal, completeGoal, reopenGoal, deleteGoal, canUndo, sizeOf, GOAL_SIZE,
+} from './tasks.js';
 import { buildTown } from './town/layout.js';
 
 let state = load();
@@ -29,9 +33,9 @@ let town = null;
 const townReady = import('./town/scene.js')
   .then(({ createTown }) => {
     town = createTown($('town'));
-    town.setInsetBottom($('drawer').offsetHeight);
-    new ResizeObserver(() => town.setInsetBottom($('drawer').offsetHeight)).observe($('drawer'));
+    town.setInsetBottom(TABBAR_SPACE);
     setNight(town.setTime(new Date()));
+    town.setPaused(page !== 'city');
     drawTown(false);
   })
   .catch((err) => {
@@ -41,6 +45,9 @@ const townReady = import('./town/scene.js')
 
 function statuses(now) {
   const map = new Map();
+  // Finished to-dos and goals always have warm windows at night.
+  for (const t of state.todos) if (t.doneAt) map.set(`todo:${t.id}`, { lit: true });
+  for (const g of state.goals) if (g.doneAt) map.set(`goal:${g.id}`, { lit: true });
   for (const h of state.habits) {
     map.set(h.id, {
       lit: progress(h, state.log, now).done,
@@ -50,9 +57,26 @@ function statuses(now) {
   return map;
 }
 
+// The town is only redrawn while the City page is showing. Changes made on the
+// Actions page wait, then grow in with animation when you switch to the City.
+let drawnVersion = -1;
+let seenCompletions = null;
 function drawTown(animate) {
-  if (!town) return;
-  town.update(getTown(), statuses(new Date()), { animate });
+  if (!town || page !== 'city') return;
+  town.update(getTown(), statuses(new Date()), { animate: animate && drawnVersion !== -1 });
+  drawnVersion = version;
+  seenCompletions = getTown().completions;
+  updateBadge();
+}
+
+// A small "+3" on the City tab: buildings you haven't seen yet.
+function updateBadge() {
+  const now = getTown().completions;
+  if (seenCompletions === null) seenCompletions = now;
+  const fresh = now - seenCompletions;
+  const badge = $('city-badge');
+  badge.hidden = fresh <= 0;
+  badge.textContent = `+${fresh}`;
 }
 
 function setNight(isNight) {
@@ -67,9 +91,11 @@ function render({ animate = false } = {}) {
   $('stage').textContent = population
     ? `${stage} · ${population.toLocaleString()} ${population === 1 ? 'resident' : 'residents'}`
     : stage;
-  const { done, total } = renderList($('list'), state, now);
+  const summary = renderList($('list'), state, now, kind);
   const date = now.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
-  $('today-label').textContent = total ? `${date} · ${done} of ${total} done` : date;
+  $('today-label').textContent = summary ? `${date} · ${summary}` : date;
+  document.querySelectorAll('[data-kind]').forEach((b) => b.setAttribute('aria-checked', b.dataset.kind === kind));
+  updateBadge();
   drawTown(animate);
 }
 
@@ -115,7 +141,8 @@ function logHabit(id) {
   navigator.vibrate?.(12);
   const after = progress(h, state.log, now);
   const grew = getTown().completions > buildingsBefore;
-  const text = grew ? `${h.name} complete · your town grows` : `${h.name} · ${after.count} / ${after.target}`;
+  const added = getTown().completions - buildingsBefore;
+  const text = grew ? `${h.name} complete · +${added} to your city` : `${h.name} · ${after.count} / ${after.target}`;
   toast(text, () => {
     removeLastLogToday(state, id);
     commit();
@@ -123,6 +150,7 @@ function logHabit(id) {
 }
 
 function newHabit() {
+  hideToast();
   openSheet({
     onSave: (fields) => {
       addHabit(state, fields);
@@ -132,6 +160,7 @@ function newHabit() {
 }
 
 function editHabit(id) {
+  hideToast();
   const h = state.habits.find((x) => x.id === id);
   openSheet({
     habit: h,
@@ -174,7 +203,7 @@ async function exportBackup() {
 async function importBackup(file) {
   try {
     const data = validate(JSON.parse(await file.text()));
-    const msg = `Replace everything with this backup?\n${data.habits.length} habits · ${data.log.length} logs`;
+    const msg = `Replace everything with this backup?\n${data.habits.length} habits · ${data.goals.length} goals · ${data.todos.length} to-dos`;
     if (!confirm(msg)) return false;
     state = data;
     commit();
@@ -187,6 +216,7 @@ async function importBackup(file) {
 }
 
 function settings() {
+  hideToast();
   openSettings({
     archived: state.habits.filter((h) => h.archived),
     onExport: exportBackup,
@@ -198,113 +228,117 @@ function settings() {
   });
 }
 
+// ---------- Goals and to-dos ----------
+const KINDS = {
+  todo: { list: () => state.todos, complete: completeTodo, reopen: reopenTodo, remove: deleteTodo, update: updateTodo, add: addTodo },
+  goal: { list: () => state.goals, complete: completeGoal, reopen: reopenGoal, remove: deleteGoal, update: updateGoal, add: addGoal },
+};
+
+function toggleItem(type, id) {
+  const k = KINDS[type];
+  const item = k.list().find((x) => x.id === id);
+  if (!item) return;
+  if (item.doneAt) {
+    if (!canUndo(item)) {
+      toast(`Finished on ${item.doneAt.slice(0, 10)} · part of your city now`);
+      return;
+    }
+    k.reopen(state, id);
+    commit();
+    return;
+  }
+  k.complete(state, id);
+  commit({ animate: true });
+  navigator.vibrate?.(type === 'goal' ? [12, 60, 12] : 12);
+  const n = type === 'goal' ? GOAL_SIZE : sizeOf(item.difficulty);
+  toast(type === 'goal' ? `Goal reached · +${n} to your city` : `${item.name} done · +${n} to your city`, () => {
+    k.reopen(state, id);
+    commit();
+  });
+}
+
+function newItem(type) {
+  hideToast();
+  openItemSheet({
+    kind: type,
+    onSave: (fields) => {
+      KINDS[type].add(state, fields);
+      commit();
+    },
+  });
+}
+
+function editItem(type, id) {
+  hideToast();
+  const k = KINDS[type];
+  const item = k.list().find((x) => x.id === id);
+  if (!item) return;
+  const removable = !item.doneAt || canUndo(item);
+  openItemSheet({
+    kind: type,
+    item,
+    onSave: (fields) => {
+      k.update(state, id, fields);
+      commit();
+    },
+    onDelete: removable
+      ? () => {
+          k.remove(state, id);
+          commit();
+        }
+      : null,
+  });
+}
+
+// ---------- Actions page ----------
+let kind = 'habits';
+const addNew = () => (kind === 'habits' ? newHabit() : newItem(kind === 'goals' ? 'goal' : 'todo'));
+
 $('list').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.log) logHabit(b.dataset.log);
   else if (b.dataset.edit) editHabit(b.dataset.edit);
-  else if ('new' in b.dataset) newHabit();
+  else if (b.dataset.done) toggleItem(...b.dataset.done.split(':'));
+  else if (b.dataset.open) editItem(...b.dataset.open.split(':'));
+  else if ('new' in b.dataset) addNew();
 });
-$('add').addEventListener('click', newHabit);
+$('add').addEventListener('click', addNew);
 $('gear').addEventListener('click', settings);
+$('kinds').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-kind]');
+  if (!b || b.dataset.kind === kind) return;
+  kind = b.dataset.kind;
+  $('add').setAttribute('aria-label', `Add ${{ habits: 'habit', goals: 'goal', todos: 'to-do' }[kind]}`);
+  render();
+});
 
-// ---------- Drawer: tap the handle, or drag it with your finger ----------
-const drawer = $('drawer');
-// The toast floats just above the drawer, wherever it is.
-new ResizeObserver(() =>
-  document.documentElement.style.setProperty('--drawer-h', `${drawer.offsetHeight}px`),
-).observe(drawer);
-const list = $('list');
-const vh = () => window.innerHeight;
-const OPEN = 0.86;
-
-function snapDrawer(expand, fromHeight) {
-  drawer.classList.toggle('expanded', expand);
-  if (fromHeight == null) return;
-  // Measure where the drawer wants to rest, then glide there from the finger.
-  drawer.style.maxHeight = '';
-  const target = drawer.offsetHeight;
-  drawer.style.maxHeight = `${fromHeight}px`;
-  void drawer.offsetHeight;
-  drawer.classList.remove('dragging');
-  drawer.style.maxHeight = `${target}px`;
-  const done = () => {
-    drawer.style.maxHeight = '';
-    drawer.removeEventListener('transitionend', done);
-  };
-  drawer.addEventListener('transitionend', done);
-  setTimeout(done, 400);
-}
-
-$('handle').addEventListener('click', () => drawer.classList.toggle('expanded'));
-
-// Touch: follow the finger. Inside the list, a swipe scrolls the list unless it
-// should move the drawer instead (swipe up while collapsed, or pull down from the top).
-let touch = null;
-drawer.addEventListener('touchstart', (e) => {
-  if (e.touches.length !== 1) return (touch = null);
-  touch = {
-    y: e.touches[0].clientY,
-    t: performance.now(),
-    h: drawer.offsetHeight,
-    inList: list.contains(e.target),
-    mode: null,
-  };
-}, { passive: true });
-
-drawer.addEventListener('touchmove', (e) => {
-  if (!touch) return;
-  const dy = e.touches[0].clientY - touch.y;
-  if (!touch.mode) {
-    if (Math.abs(dy) < 6) return e.cancelable && !touch.inList && e.preventDefault();
-    const expanded = drawer.classList.contains('expanded');
-    const scrollable = list.scrollHeight > list.clientHeight + 1;
-    const drag = !touch.inList || !scrollable ||
-      (dy < 0 && !expanded) || (dy > 0 && list.scrollTop <= 0);
-    touch.mode = drag ? 'drag' : 'scroll';
-    if (drag) drawer.classList.add('dragging');
+// ---------- Pages: Actions and City ----------
+const TABBAR_SPACE = 96; // room the tab bar takes at the bottom of the City
+let page = 'actions';
+function showPage(next) {
+  page = next;
+  document.body.dataset.page = next;
+  document.querySelectorAll('[data-page]').forEach((b) => b.setAttribute('aria-current', b.dataset.page === next ? 'page' : 'false'));
+  if (!town) return;
+  town.setPaused(next !== 'city');
+  if (next === 'city') {
+    if (drawnVersion !== version) drawTown(true); // new buildings grow in now, while you watch
+    else updateBadge();
+    setNight(town.setTime(new Date()));
   }
-  if (touch.mode !== 'drag') return;
-  if (e.cancelable) e.preventDefault();
-  const h = Math.max(140, Math.min(vh() * OPEN, touch.h - dy));
-  drawer.style.maxHeight = `${h}px`;
-}, { passive: false });
-
-const endTouch = (e) => {
-  if (!touch) return;
-  const t = touch;
-  touch = null;
-  if (t.mode !== 'drag') return;
-  const y = (e.changedTouches[0] || {}).clientY ?? t.y;
-  const dy = y - t.y;
-  const speed = dy / Math.max(1, performance.now() - t.t);
-  const h = drawer.offsetHeight;
-  let expand;
-  if (Math.abs(speed) > 0.5) expand = dy < 0;          // a flick decides
-  else expand = h > vh() * 0.62;                        // otherwise, nearest
-  snapDrawer(expand, h);
-};
-drawer.addEventListener('touchend', endTouch);
-drawer.addEventListener('touchcancel', endTouch);
-
-// Mouse: drag the handle up or down.
-let mouseY = null;
-$('handle').addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'mouse') mouseY = e.clientY;
+}
+document.querySelector('.tabbar').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-page]');
+  if (b) showPage(b.dataset.page);
 });
-window.addEventListener('pointerup', (e) => {
-  if (mouseY === null) return;
-  const dy = e.clientY - mouseY;
-  if (dy < -30) drawer.classList.add('expanded');
-  if (dy > 30) drawer.classList.remove('expanded');
-  mouseY = null;
-});
+showPage('actions');
 
 // Last line of defence against iOS dragging the whole page: block touch
 // scrolling anywhere except inside a list or sheet that can actually scroll.
 document.addEventListener('touchmove', (e) => {
   if (!e.cancelable) return;
-  const box = e.target.closest?.('.drawer-body, .sheet');
+  const box = e.target.closest?.('.scroll, .sheet');
   if (box && box.scrollHeight > box.clientHeight + 1) return;
   if (e.target.closest?.('.town')) return;
   e.preventDefault();

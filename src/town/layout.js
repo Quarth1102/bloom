@@ -2,8 +2,11 @@
 // Pure and deterministic: the same history always gives the same town.
 // No 3D code here; scene.js draws whatever this returns.
 import { parseKey, dateKey, cycleStart, addDays, isActiveDay } from '../schedule.js';
+import { sizeOf, GOAL_SIZE } from '../tasks.js';
 
 export const MAX_FLOORS = 4;
+const STYLES = ['house', 'tower', 'hall', 'garden'];
+const PALETTE_SIZE = 10;
 const DETAIL_KINDS = ['tree', 'lamp', 'bench', 'flowers', 'tree', 'bush'];
 
 // Landmarks that appear on their own as the town grows: [completions, kind, size in lots].
@@ -83,10 +86,12 @@ function prevCycle(habit, c) {
 export function buildTown(state) {
   // Archived habits are included: their buildings stay in the town.
   const habits = new Map(state.habits.map((h) => [h.id, h]));
-  const logs = state.log
-    .filter((l) => habits.has(l.habitId))
-    .slice()
-    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  // Everything that builds, in the order it happened: habit logs, finished to-dos, reached goals.
+  const events = [
+    ...state.log.filter((l) => habits.has(l.habitId)).map((l) => ({ at: l.at, log: l })),
+    ...(state.todos || []).filter((t) => t.doneAt).map((t) => ({ at: t.doneAt, todo: t })),
+    ...(state.goals || []).filter((g) => g.doneAt).map((g) => ({ at: g.doneAt, goal: g })),
+  ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 
   const buildings = [];
   const details = [];
@@ -221,7 +226,39 @@ export function buildTown(state) {
     }
   }
 
-  for (const l of logs) {
+  // Each unit of growth adds one to the count; milestones add landmarks.
+  function grow() {
+    completions++;
+    const landmark = LANDMARKS.find(([n]) => n === completions);
+    if (landmark) placeLandmark(landmark[1], landmark[2]);
+    else if (completions % PARK_EVERY === 0) placeLandmark(PARKS[(completions / PARK_EVERY) % PARKS.length], 1);
+  }
+
+  for (const ev of events) {
+    // A finished to-do or goal: a cluster of new buildings at once.
+    if (!ev.log) {
+      const item = ev.todo || ev.goal;
+      const isGoal = !!ev.goal;
+      const n = isGoal ? GOAL_SIZE : sizeOf(item.difficulty);
+      const rand = rng(`${item.id}`);
+      for (let i = 0; i < n; i++) {
+        const owner = {
+          id: `${isGoal ? 'goal' : 'todo'}:${item.id}`,
+          style: STYLES[Math.floor(rand() * STYLES.length)],
+          color: Math.floor(rand() * PALETTE_SIZE),
+        };
+        const b = placeBuilding(owner, rand);
+        // Goals build grander: taller, and the first one gets a roof feature.
+        if (isGoal) {
+          b.floors = 2 + (i % 2);
+          b.feature = i === 0;
+        }
+        grow();
+      }
+      continue;
+    }
+
+    const l = ev.log;
     const h = habits.get(l.habitId);
     const d = parseKey(l.at);
     if (!isActiveDay(h, d)) continue;
@@ -241,8 +278,8 @@ export function buildTown(state) {
       continue;
     }
 
-    // The completing log adds a building, a floor or a roof feature.
-    completions++;
+    // The completing log adds a building, a floor or a roof feature,
+    // plus more buildings for a medium (3) or hard (5) habit.
     st.streak = st.lastDone === dateKey(prevCycle(h, c)) ? st.streak + 1 : 1;
     st.lastDone = ck;
     const [floorAt, featureAt] = h.cycle === 'weekly' ? [2, 6] : [7, 30];
@@ -250,11 +287,12 @@ export function buildTown(state) {
     if (b && st.streak >= featureAt && b.floors >= 2 && !b.feature) b.feature = true;
     else if (b && st.streak >= floorAt && b.floors < MAX_FLOORS) b.floors++;
     else st.newest = placeBuilding(h, rand);
-
-    // Milestones add landmarks; parks are sprinkled in between.
-    const landmark = LANDMARKS.find(([n]) => n === completions);
-    if (landmark) placeLandmark(landmark[1], landmark[2]);
-    else if (completions % PARK_EVERY === 0) placeLandmark(PARKS[(completions / PARK_EVERY) % PARKS.length], 1);
+    grow();
+    const units = [1, 3, 5].includes(l.size) ? l.size : 1;
+    for (let i = 1; i < units; i++) {
+      st.newest = placeBuilding(h, rand);
+      grow();
+    }
   }
 
   // Village → town → city: as the town grows, buildings near the center

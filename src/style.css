@@ -59,7 +59,7 @@ html, body {
 }
 
 body {
-  /* Matches the drawer, so the strip by the home indicator never shows a different colour */
+  /* Matches the pages, so the strip by the home indicator never shows a different colour */
   background: var(--surface-solid);
   color: var(--ink);
   -webkit-tap-highlight-color: transparent;
@@ -141,66 +141,42 @@ svg.icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-w
 }
 .icon-btn:active { transform: scale(0.92); }
 
-/* ---------- Drawer ---------- */
-.drawer {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: var(--surface);
-  backdrop-filter: blur(24px) saturate(1.5);
-  -webkit-backdrop-filter: blur(24px) saturate(1.5);
-  border-radius: 26px 26px 0 0;
-  box-shadow: var(--shadow);
-  padding: 0 1.25rem env(safe-area-inset-bottom);
-  max-height: 52dvh;
-  display: flex;
-  flex-direction: column;
-  transition: max-height 0.45s var(--ease), background 0.6s;
-  touch-action: none;
+/* ---------- Pages ---------- */
+.page { position: fixed; inset: 0; }
+.page-actions {
+  background: var(--surface-solid);
+  transition: opacity 0.35s var(--ease), transform 0.45s var(--ease), background 0.6s;
 }
-.drawer.dragging { transition: none; }
-.drawer.expanded { max-height: 86dvh; }
-.handle {
-  align-self: center;
-  width: 72px;
-  height: 22px;
-  flex: none;
-  border: 0;
-  background: none;
-  position: relative;
-  touch-action: none;
+body[data-page='city'] .page-actions { opacity: 0; transform: scale(0.98); pointer-events: none; }
+.scroll {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: calc(env(safe-area-inset-top) + 1.1rem) 1.25rem calc(env(safe-area-inset-bottom) + 7rem);
 }
-.handle::after {
-  content: '';
-  position: absolute;
-  left: 18px;
-  right: 18px;
-  top: 9px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--fill-strong);
-}
-.drawer-head {
+
+.actions-head {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  padding: 0.2rem 0 0.9rem;
-  flex: none;
+  padding: 0.4rem 0 1.1rem;
 }
+.actions-head h1 {
+  margin-top: 0.2rem;
+  font-size: 2.1rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+.head-buttons { display: flex; gap: 0.55rem; }
+.icon-btn.plain { background: var(--fill); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
 .eyebrow {
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-2);
-}
-.drawer-head h2 {
-  margin-top: 0.15rem;
-  font-size: 1.6rem;
-  font-weight: 650;
-  letter-spacing: -0.025em;
-  line-height: 1.1;
 }
 .add {
   width: 40px;
@@ -216,14 +192,60 @@ svg.icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-w
 }
 .add .icon { stroke-width: 1.8; }
 .add:active { transform: scale(0.92); }
-.drawer-body {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  touch-action: pan-y;
-  margin: 0 -1.25rem;
-  padding: 0 1.25rem 1rem;
+
+
+/* ---------- Tab bar ---------- */
+.tabbar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 0.8rem);
+  translate: -50% 0;
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  border-radius: 999px;
+  background: var(--glass);
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: inset 0 0 0 0.5px var(--line), 0 10px 30px rgba(20, 22, 26, 0.12);
+  z-index: 10;
 }
+.tabbar button {
+  position: relative;
+  border: 0;
+  background: none;
+  border-radius: 999px;
+  padding: 0.6rem 1.15rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  transition: background 0.3s var(--ease), color 0.3s;
+}
+.tabbar button[aria-current='page'] {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(20, 22, 26, 0.08), inset 0 0 0 0.5px var(--line);
+}
+.is-night .tabbar button[aria-current='page'] { background: var(--fill-strong); }
+.tabbar .icon { width: 19px; height: 19px; }
+.badge {
+  position: absolute;
+  top: -4px;
+  right: -2px;
+  min-width: 22px;
+  padding: 0.12rem 0.38rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--surface-solid);
+}
+.badge[hidden] { display: none; }
 
 /* ---------- Habit rows ---------- */
 .habits {
@@ -356,7 +378,7 @@ svg.icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-w
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--drawer-h, 45dvh) + 0.75rem);
+  bottom: calc(env(safe-area-inset-bottom) + 5.2rem);
   translate: -50% 12px;
   opacity: 0;
   transition: translate 0.4s var(--ease), opacity 0.25s;
@@ -572,3 +594,37 @@ svg.icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-w
 @media (prefers-reduced-motion: reduce) {
   * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* "+3": what finishing an item adds to the city */
+.yield {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 999px;
+  padding: 0.22rem 0.55rem;
+  margin-right: 0.2rem;
+}
+.is-off .yield, .is-done .yield { color: var(--ink-3); background: var(--fill); }
+.yield.big { font-size: 0.95rem; padding: 0.35rem 0.75rem; }
+.note {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.95rem 1rem;
+  background: var(--fill);
+  border-radius: 14px;
+  font-size: 0.9rem;
+  color: var(--ink-2);
+  line-height: 1.4;
+}
+
+/* Three-way picker with a caption under each choice */
+.seg.three { grid-template-columns: repeat(3, 1fr); }
+.seg.three button { display: grid; gap: 0.1rem; padding: 0.55rem 0.3rem; }
+.seg.three b { font-weight: 600; font-size: 0.92rem; }
+.seg.three small { font-size: 0.72rem; color: var(--ink-3); padding: 0; }
+.seg.three button[aria-checked='true'] small { color: var(--accent); }
+
+.seg.kinds { margin-bottom: 1.1rem; grid-template-columns: repeat(3, 1fr); }

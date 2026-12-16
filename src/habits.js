@@ -1,6 +1,7 @@
 // Changes to habits and logs. Each function changes `state` in place;
 // the caller saves it.
 import { dateKey, localStamp } from './schedule.js';
+import { DIFFICULTIES, sizeOf } from './tasks.js';
 
 // Wall colors, assigned in rotation. Index is stored, so the palette can be retuned later.
 export const PALETTE = [
@@ -31,6 +32,7 @@ function clean(fields) {
     cycle: fields.cycle === 'weekly' ? 'weekly' : 'daily',
     days,
     target: Math.min(20, Math.max(1, Math.round(fields.target) || 1)),
+    difficulty: DIFFICULTIES.includes(fields.difficulty) ? fields.difficulty : 'easy',
   };
 }
 
@@ -59,8 +61,11 @@ export function archiveHabit(state, id) {
   if (h) h.archived = true;
 }
 
+// Each log remembers the habit's size when it was made, so changing a habit's
+// difficulty later only affects new buildings, never the ones already built.
 export function addLog(state, habitId, now = new Date()) {
-  state.log.push({ habitId, at: localStamp(now) });
+  const h = state.habits.find((x) => x.id === habitId);
+  state.log.push({ habitId, at: localStamp(now), size: sizeOf(h?.difficulty) });
 }
 
 export function logsToday(state, habitId, now = new Date()) {

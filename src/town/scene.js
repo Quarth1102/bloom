@@ -131,7 +131,18 @@ export function createTown(container) {
   }
 
   let lastFrame = 0;
+  let paused = false;
+  // While another page covers the town, draw nothing at all.
+  function setPaused(p) {
+    paused = p;
+    if (!p) kick(100);
+  }
+
   function tick(now) {
+    if (paused) {
+      running = false;
+      return;
+    }
     const busy = anims.length > 0 || now < activeUntil;
     const living = agents.active() && document.visibilityState === 'visible';
     // Full speed while something is animating or being touched; a calm 30 fps otherwise.
@@ -481,5 +492,5 @@ export function createTown(container) {
 
   setTime();
   resize();
-  return { update, setTime, setInsetBottom, kick };
+  return { update, setTime, setInsetBottom, setPaused, kick };
 }
