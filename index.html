@@ -24,10 +24,20 @@
         <div class="town" id="town"></div>
         <header class="top">
           <div class="brand">
-            <h1>Bloom</h1>
-            <p id="stage">Plot</p>
+            <p class="eyebrow">Bloom</p>
+            <h1 id="stage-name">Hamlet</h1>
+            <p id="stage">0 residents</p>
+            <div class="progress" aria-hidden="true"><i id="stage-bar"></i></div>
+            <p class="progress-label" id="stage-next"></p>
           </div>
+          <button class="icon-btn" id="recenter" aria-label="Recenter the city">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="7"/></svg>
+          </button>
         </header>
+        <div class="teaser" id="teaser" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/></svg>
+          <span id="teaser-text"></span>
+        </div>
       </section>
 
       <!-- Actions: habits, goals and to-dos -->

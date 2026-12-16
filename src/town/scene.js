@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildingGeometry, detailGeometry, landmarkGeometry, makePlot, makeRoads, makeSapling } from './meshes.js';
+import { buildingGeometry, detailGeometry, landmarkGeometry, makePlot, makeRoads, makeSapling, makeBird } from './meshes.js';
 import { createAgents } from './agents.js';
 
 // ---------- Day and night ----------
@@ -64,6 +64,11 @@ export function createTown(container) {
   controls.maxPolarAngle = 1.2;
   controls.rotateSpeed = 0.6;
   controls.target.set(0, 0.3, 0);
+  // A slow drift around the town while you're not touching it.
+  const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  controls.autoRotate = !calm;
+  controls.autoRotateSpeed = 0.45;
+  let resumeSpin = 0;
 
   const hemi = new THREE.HemisphereLight('#ffffff', '#c9b79a', 1.2);
   const sun = new THREE.DirectionalLight('#fff3e0', 2.5);
@@ -97,6 +102,25 @@ export function createTown(container) {
   const agents = createAgents(scene, materials.body);
   const sapling = makeSapling(materials);
   scene.add(sapling);
+
+  // A small flock that circles over the town by day.
+  const birds = new THREE.Group();
+  const flock = Array.from({ length: 6 }, (_, i) => {
+    const b = makeBird(materials);
+    b.scale.setScalar(2.4);
+    birds.add(b);
+    return { b, phase: (i / 6) * Math.PI * 2 + (i % 2) * 0.4, lift: 2.6 + (i % 3) * 0.45, wide: 0.32 + (i % 3) * 0.05, speed: 0.11 + (i % 2) * 0.02 };
+  });
+  scene.add(birds);
+  function stepBirds(time) {
+    if (!birds.visible) return;
+    for (const f of flock) {
+      const a = time * f.speed + f.phase;
+      const r = radius * f.wide + 1;
+      f.b.position.set(Math.cos(a) * r, f.lift + Math.sin(time * 1.3 + f.phase) * 0.18, Math.sin(a) * r);
+      f.b.rotation.set(0, -a, Math.sin(time * 9 + f.phase * 3) * 0.35);
+    }
+  }
   let plotMesh = null;
   let plotSize = 0;
 
@@ -144,7 +168,7 @@ export function createTown(container) {
       return;
     }
     const busy = anims.length > 0 || now < activeUntil;
-    const living = agents.active() && document.visibilityState === 'visible';
+    const living = (agents.active() || controls.autoRotate || birds.visible) && document.visibilityState === 'visible';
     // Full speed while something is animating or being touched; a calm 30 fps otherwise.
     if (busy || now - lastFrame >= 33) {
       const dt = Math.min(0.1, (now - lastFrame) / 1000);
@@ -155,18 +179,29 @@ export function createTown(container) {
         if (now >= a.start) a.fn(t);
         if (t >= 1) anims.splice(i, 1);
       }
-      if (living) agents.step(dt, now / 1000);
+      if (living) {
+        agents.step(dt, now / 1000);
+        stepBirds(now / 1000);
+      }
+      if (!calm && !controls.autoRotate && resumeSpin && now > resumeSpin) controls.autoRotate = true;
       if (anims.length) renderer.shadowMap.needsUpdate = true;
-      controls.update();
+      controls.update(dt);
       renderer.render(scene, camera);
     }
     if (busy || living) requestAnimationFrame(tick);
     else running = false;
   }
 
-  controls.addEventListener('start', () => kick(2000));
+  controls.addEventListener('start', () => {
+    controls.autoRotate = false; // hands on: stop drifting
+    resumeSpin = 0;
+    kick(2000);
+  });
   controls.addEventListener('change', () => kick(400));
-  controls.addEventListener('end', () => kick(1200));
+  controls.addEventListener('end', () => {
+    resumeSpin = performance.now() + 9000; // drift again after a quiet moment
+    kick(1200);
+  });
 
   // ---------- Size ----------
   function resize() {
@@ -191,6 +226,7 @@ export function createTown(container) {
     hemi.intensity = k.hemiI;
     hemi.color.copy(new THREE.Color('#ffffff').lerp(k.sky, 0.4));
     night = k.night;
+    birds.visible = night < 0.5;
     applyLights();
     renderer.shadowMap.needsUpdate = true;
     kick(50);
@@ -211,11 +247,27 @@ export function createTown(container) {
   }
 
   // ---------- Camera ----------
+  let homeDist = 20;
+  // Glide back to the starting view.
+  function recenter() {
+    const fromT = controls.target.clone();
+    const home = new THREE.Vector3(0, 0.3, 0);
+    const fromP = camera.position.clone();
+    const toP = home.clone().add(new THREE.Vector3(9, 9, 11).normalize().multiplyScalar(homeDist));
+    animate(900, (t) => {
+      const e = easeInOut(t);
+      controls.target.lerpVectors(fromT, home, e);
+      camera.position.lerpVectors(fromP, toP, e);
+    });
+    resumeSpin = performance.now() + 4000;
+  }
+
   function frame(r, instant) {
     // Fit the whole plot across the screen width (the tight side on a phone).
     const vTan = Math.tan((camera.fov * Math.PI) / 360);
     const hTan = vTan * Math.min(1, camera.aspect);
     const dist = Math.min(320, Math.max(8, (r * 0.92 + 1.2) / hTan));
+    homeDist = dist;
     controls.maxDistance = dist * 1.5;
     camera.far = dist * 4;
     camera.updateProjectionMatrix();
@@ -492,5 +544,6 @@ export function createTown(container) {
 
   setTime();
   resize();
-  return { update, setTime, setInsetBottom, setPaused, kick };
+  const skyColor = () => `#${scene.background.getHexString()}`;
+  return { update, setTime, setInsetBottom, setPaused, recenter, skyColor, kick };
 }

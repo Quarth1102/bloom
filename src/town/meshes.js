@@ -553,7 +553,7 @@ export function makeSapling(materials) {
 // ---------- Birds ----------
 export function makeBird(materials) {
   const body = [];
-  body.push(part(rbox(0.16, 0.012, 0.05, 0.005), '#ffffff', mat4(-0.07, 0, 0, 0, 0, 0.35)));
-  body.push(part(rbox(0.16, 0.012, 0.05, 0.005), '#ffffff', mat4(0.07, 0, 0, 0, 0, -0.35)));
+  body.push(part(rbox(0.16, 0.012, 0.05, 0.005), '#5d6673', mat4(-0.07, 0, 0, 0, 0, 0.35)));
+  body.push(part(rbox(0.16, 0.012, 0.05, 0.005), '#5d6673', mat4(0.07, 0, 0, 0, 0, -0.35)));
   return mesh(body, materials.body, { shadow: false });
 }

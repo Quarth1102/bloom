@@ -7,7 +7,7 @@ import {
   addTodo, updateTodo, completeTodo, reopenTodo, deleteTodo,
   addGoal, updateGoal, completeGoal, reopenGoal, deleteGoal, canUndo, sizeOf, GOAL_SIZE,
 } from './tasks.js';
-import { buildTown } from './town/layout.js';
+import { buildTown, LANDMARKS } from './town/layout.js';
 
 let state = load();
 let version = 0; // bumps on every change, so the town layout is only rebuilt when needed
@@ -19,14 +19,19 @@ function getTown() {
   return townCache.town;
 }
 
+// What your place is called, by buildings finished.
 const STAGES = [
   [1000, 'Metropolis'],
   [400, 'City'],
   [150, 'Town'],
   [50, 'Village'],
-  [15, 'Hamlet'],
-  [0, 'Plot'],
+  [0, 'Hamlet'],
 ];
+const LANDMARK_NAMES = {
+  school: 'a school', plaza: 'a plaza', market: 'a market', hospital: 'a hospital', library: 'a library',
+  firestation: 'a fire station', townhall: 'a town hall', stadium: 'a stadium', museum: 'a museum',
+  centralpark: 'a central park', arena: 'an arena',
+};
 
 // ---------- 3D town (loaded separately so the habit list appears instantly) ----------
 let town = null;
@@ -81,22 +86,37 @@ function updateBadge() {
 
 function setNight(isNight) {
   document.body.classList.toggle('is-night', isNight);
+  // Paint the page behind the city in the sky's colour, so no strip ever shows at the screen's edge.
+  if (town) document.documentElement.style.setProperty('--sky', town.skyColor());
 }
 
 // ---------- Rendering ----------
 function render({ animate = false } = {}) {
   const now = new Date();
-  const { completions, population } = getTown();
-  const stage = STAGES.find(([min]) => completions >= min)[1];
-  $('stage').textContent = population
-    ? `${stage} · ${population.toLocaleString()} ${population === 1 ? 'resident' : 'residents'}`
-    : stage;
+  renderCityHeader();
   const summary = renderList($('list'), state, now, kind);
   const date = now.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
   $('today-label').textContent = summary ? `${date} · ${summary}` : date;
   document.querySelectorAll('[data-kind]').forEach((b) => b.setAttribute('aria-checked', b.dataset.kind === kind));
   updateBadge();
   drawTown(animate);
+}
+
+// City header: the stage name, how close the next stage is, and the next landmark.
+function renderCityHeader() {
+  const { completions, population, buildings } = getTown();
+  const i = STAGES.findIndex(([min]) => completions >= min);
+  const [floor, name] = STAGES[i];
+  $('stage-name').textContent = name;
+  $('stage').textContent =
+    `${population.toLocaleString()} ${population === 1 ? 'resident' : 'residents'} · ` +
+    `${buildings.length.toLocaleString()} ${buildings.length === 1 ? 'building' : 'buildings'}`;
+  const next = STAGES[i - 1];
+  $('stage-bar').style.width = next ? `${Math.round(((completions - floor) / (next[0] - floor)) * 100)}%` : '100%';
+  $('stage-next').textContent = next ? `${(next[0] - completions).toLocaleString()} more to ${next[1]}` : 'The biggest it gets';
+  const lm = LANDMARKS.find(([n]) => n > completions);
+  $('teaser').hidden = !lm;
+  if (lm) $('teaser-text').textContent = `${lm[0] - completions} more for ${LANDMARK_NAMES[lm[1]] || 'a landmark'}`;
 }
 
 function commit(opts) {
@@ -305,6 +325,7 @@ $('list').addEventListener('click', (e) => {
 });
 $('add').addEventListener('click', addNew);
 $('gear').addEventListener('click', settings);
+$('recenter').addEventListener('click', () => town?.recenter());
 $('kinds').addEventListener('click', (e) => {
   const b = e.target.closest('[data-kind]');
   if (!b || b.dataset.kind === kind) return;
@@ -314,7 +335,7 @@ $('kinds').addEventListener('click', (e) => {
 });
 
 // ---------- Pages: Actions and City ----------
-const TABBAR_SPACE = 96; // room the tab bar takes at the bottom of the City
+const TABBAR_SPACE = 70; // room the tab bar takes at the bottom of the City
 let page = 'city';
 function showPage(next) {
   page = next;
