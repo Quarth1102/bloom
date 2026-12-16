@@ -302,8 +302,9 @@ export function createTown(container) {
     const dir = offset.normalize();
     const many = stops.length > 4;
     const IN = 1100;
-    const HOP = many ? 650 : 850;
-    const HOLD = stops.length === 1 ? 1300 : many ? 450 : 700;
+    // Each stop: arrive, a beat, the building pops up (650 ms), a beat, move on.
+    const HOP = many ? 700 : 850;
+    const HOLD = stops.length === 1 ? 1500 : many ? 1050 : 1200;
     const OUT = 1300;
     const keys = [{ t: 0, p: fromT, d: fromD, out: true }];
     const arrivals = [];
@@ -341,7 +342,7 @@ export function createTown(container) {
     });
     return arrivals;
   }
-  const RISE_EARLY = 350; // start rising just before the camera settles
+  const RISE_AFTER = 200; // the camera settles first, then the building pops up
 
   // ---------- Items and chunks ----------
   const chunkKey = (x, y) => `${Math.floor(x / CHUNK)},${Math.floor(y / CHUNK)}`;
@@ -596,7 +597,7 @@ export function createTown(container) {
         route.push(from);
       }
       const arrivals = tourOf(route);
-      route.forEach((o, i) => o.items.forEach((g) => g.go(Math.max(0, arrivals[i] - RISE_EARLY))));
+      route.forEach((o, i) => o.items.forEach((g) => g.go(arrivals[i] + RISE_AFTER)));
     } else if (focusAt) tourOf([focusAt]);
 
     for (const [id, it] of items) {

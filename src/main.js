@@ -394,12 +394,12 @@ function showGrowth() {
   // A beat for the ring to fill, then over to the City.
   t.go = setTimeout(() => {
     showPage('city');
-    // Head back as the camera starts easing out, so the two motions blend.
+    // Head back once the camera has finished zooming out.
     const left = town.tourLeft();
     t.back = setTimeout(() => {
       if (tour === t && page === 'city') showPage('actions');
       if (tour === t) tour = null;
-    }, left ? Math.max(1500, left - 900) : 2000);
+    }, left ? left + 150 : 2000);
   }, 450);
 }
 $('town').addEventListener('pointerdown', cancelTour);
