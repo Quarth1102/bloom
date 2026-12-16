@@ -284,13 +284,37 @@ export function createTown(container) {
     sun.position.set(sr * 0.9, sr * 1.6, sr * 0.6);
   }
 
-  function focus(x, z) {
-    const from = controls.target.clone();
-    const to = new THREE.Vector3(x * 0.6, 0.3, z * 0.6);
-    const home = new THREE.Vector3(0, 0.3, 0);
-    animate(700, (t) => controls.target.lerpVectors(from, to, easeInOut(t)));
-    animate(1200, (t) => controls.target.lerpVectors(to, home, easeInOut(t)), 2600);
+  // Swoop in close to new buildings, hold while they rise, then ease back to where you were.
+  const FOCUS_IN = 1100;
+  const FOCUS_HOLD = 1300;
+  function focus(x, z, spread = 0) {
+    const fromT = controls.target.clone();
+    const offset = camera.position.clone().sub(fromT);
+    const fromD = offset.length();
+    const dir = offset.normalize();
+    const toT = new THREE.Vector3(x, 0.5, z);
+    const nearD = Math.min(fromD, Math.max(controls.minDistance + 1.5, 5.5 + homeDist * 0.12, spread * 2.6));
+    controls.autoRotate = false;
+    resumeSpin = performance.now() + FOCUS_IN + FOCUS_HOLD + 3000;
+    const t0 = new THREE.Vector3();
+    const put = (d) => {
+      controls.target.copy(t0);
+      camera.position.copy(t0).addScaledVector(dir, d);
+    };
+    animate(FOCUS_IN, (t) => {
+      const e = easeInOut(t);
+      t0.lerpVectors(fromT, toT, e);
+      put(fromD + (nearD - fromD) * e);
+    });
+    animate(1400, (t) => {
+      const e = easeInOut(t);
+      t0.lerpVectors(toT, fromT, e);
+      put(nearD + (fromD - nearD) * e);
+    }, FOCUS_IN + FOCUS_HOLD);
   }
+
+  // New pieces rise once the camera has nearly arrived.
+  const POP_DELAY = 750;
 
   // ---------- Items and chunks ----------
   const chunkKey = (x, y) => `${Math.floor(x / CHUNK)},${Math.floor(y / CHUNK)}`;
@@ -390,6 +414,7 @@ export function createTown(container) {
   function update(town, newStatuses, { animate: doAnimate = false } = {}) {
     statuses = newStatuses;
     let focusAt = null;
+    const growth = []; // new or grown buildings and landmarks, to frame together
     const dirty = new Set();
 
     // The plot (grows in whole blocks) and the paths on it (chunked)
@@ -454,18 +479,18 @@ export function createTown(container) {
         animate(650, (t) => {
           g.scale.setScalar(Math.max(0.001, easeOutBack(t)));
           if (t >= 1) done();
-        }, 350);
+        }, POP_DELAY);
       } else if (grewFrom) {
         g.scale.y = grewFrom;
         animate(650, (t) => {
           g.scale.y = grewFrom + (1 - grewFrom) * easeOutBack(t);
           if (t >= 1) done();
-        }, 350);
+        }, POP_DELAY);
       } else {
         animate(600, (t) => {
           g.scale.setScalar(1 + Math.sin(t * Math.PI) * 0.12);
           if (t >= 1) done();
-        }, 350);
+        }, POP_DELAY);
       }
       dirty.add(it.chunk); // merge the rest of the chunk without it
     };
@@ -484,7 +509,7 @@ export function createTown(container) {
       const sameEra = ex && ex.era === b.era;
       const grewFrom = sameEra && b.floors > ex.floors ? ex.floors / b.floors : 0;
       const bounce = ex && ((b.feature && !ex.feature) || b.era > ex.era); // upgrades bounce
-      if (doAnimate && (popIn || grewFrom || bounce)) focusAt = b;
+      if (doAnimate && (popIn || grewFrom || bounce)) growth.push([b.x, b.y]);
       place(it, ex, popIn, grewFrom, bounce);
     }
 
@@ -510,7 +535,7 @@ export function createTown(container) {
         id: l.id, kind: 'c', sig, chunk: chunkKey(Math.floor(l.x), Math.floor(l.y)), habitId: null,
         local: landmarkGeometry(l), world: null, temp: null,
       };
-      if (doAnimate && !ex) focusAt = { x: l.x, y: l.y };
+      if (doAnimate && !ex) growth.push([l.x, l.y]);
       place(it, ex, !ex, 0, false);
     }
 
@@ -532,7 +557,12 @@ export function createTown(container) {
 
     for (const key of dirty) rebuildChunk(key);
     applyLights();
-    if (focusAt) focus(focusAt.x, focusAt.y);
+    if (growth.length) {
+      const cx = growth.reduce((n, [x]) => n + x, 0) / growth.length;
+      const cz = growth.reduce((n, [, y]) => n + y, 0) / growth.length;
+      const spread = Math.max(...growth.map(([x, y]) => Math.hypot(x - cx, y - cz)));
+      focus(cx, cz, spread);
+    } else if (focusAt) focus(focusAt.x, focusAt.y);
     renderer.shadowMap.needsUpdate = true;
     kick(doAnimate ? 1500 : 50);
   }

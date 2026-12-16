@@ -163,6 +163,7 @@ function logHabit(id) {
   const grew = getTown().completions > buildingsBefore;
   const added = getTown().completions - buildingsBefore;
   const text = grew ? `${h.name} complete · +${added} to your city` : `${h.name} · ${after.count} / ${after.target}`;
+  if (grew) showGrowth();
   toast(text, () => {
     removeLastLogToday(state, id);
     commit();
@@ -271,6 +272,7 @@ function toggleItem(type, id) {
   commit({ animate: true });
   navigator.vibrate?.(type === 'goal' ? [12, 60, 12] : 12);
   const n = type === 'goal' ? GOAL_SIZE : sizeOf(item.difficulty);
+  showGrowth(type === 'goal' ? 1200 : 0);
   toast(type === 'goal' ? `Goal reached · +${n} to your city` : `${item.name} done · +${n} to your city`, () => {
     k.reopen(state, id);
     commit();
@@ -337,12 +339,16 @@ $('kinds').addEventListener('click', (e) => {
 // ---------- Pages: Actions and City ----------
 const TABBAR_SPACE = 70; // room the tab bar takes at the bottom of the City
 let page = 'city';
+let pauseTimer;
 function showPage(next) {
   page = next;
   document.body.dataset.page = next;
   document.querySelectorAll('[data-page]').forEach((b) => b.setAttribute('aria-current', b.dataset.page === next ? 'page' : 'false'));
   if (!town) return;
-  town.setPaused(next !== 'city');
+  clearTimeout(pauseTimer);
+  // Keep the city moving while the Actions page fades in over it, then rest.
+  if (next === 'city') town.setPaused(false);
+  else pauseTimer = setTimeout(() => page !== 'city' && town.setPaused(true), 600);
   if (next === 'city') {
     if (drawnVersion !== version) drawTown(true); // new buildings grow in now, while you watch
     else updateBadge();
@@ -351,8 +357,36 @@ function showPage(next) {
 }
 document.querySelector('.tabbar').addEventListener('click', (e) => {
   const b = e.target.closest('[data-page]');
-  if (b) showPage(b.dataset.page);
+  if (!b) return;
+  cancelTour();
+  showPage(b.dataset.page);
 });
+
+// ---------- Growth tour ----------
+// Finishing something glides over to the City, swoops in on the new building
+// as it rises, then glides back to Actions. Touch the city to stay and look.
+const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+let tour = null;
+function cancelTour() {
+  if (!tour) return;
+  clearTimeout(tour.go);
+  clearTimeout(tour.back);
+  tour = null;
+}
+function showGrowth(extra = 0) {
+  if (calm || !town || page !== 'actions') return;
+  cancelTour();
+  const t = (tour = {});
+  // A beat for the ring to fill, then over to the City.
+  t.go = setTimeout(() => {
+    showPage('city');
+    t.back = setTimeout(() => {
+      if (tour === t && page === 'city') showPage('actions');
+      if (tour === t) tour = null;
+    }, 2900 + extra);
+  }, 450);
+}
+$('town').addEventListener('pointerdown', cancelTour);
 showPage('city');
 
 // Last line of defence against iOS dragging the whole page: block touch

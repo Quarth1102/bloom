@@ -4,7 +4,7 @@
 // show up, with the cache as an offline fallback. Network fetches skip the browser's
 // own HTTP cache (GitHub Pages lets it keep pages for 10 minutes), so a new version
 // shows up the next time the app opens.
-const CACHE = 'bloom-cache-v14';
+const CACHE = 'bloom-cache-v15';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './manifest.webmanifest'])));
