@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { FLOOR_H, buildingGeometry, detailGeometry, landmarkGeometry, makePlot, makeRoads, makeSapling, makeBird } from './meshes.js';
+import { buildingHeight, buildingGeometry, detailGeometry, landmarkGeometry, makePlot, makeRoads, makeSapling, makeBird } from './meshes.js';
 import { createAgents } from './agents.js';
 
 // ---------- Day and night ----------
@@ -609,7 +609,7 @@ export function createTown(container) {
       const bounce = !popIn && !grewFrom && (force === 'grow' || gainedFeature || b.era > ex.era); // upgrades bounce
       const visit = fresh ? !!force : popIn || grewFrom || bounce;
       if (doAnimate && visit) {
-        const h = b.floors * FLOOR_H + (b.feature ? 0.4 : 0);
+        const h = buildingHeight(b);
         const goal = String(b.habitId).startsWith('goal:');
         growth.push({ x: b.x, z: b.y, h, goal, go: (delay, dur) => place(it, ex, popIn, grewFrom, bounce, delay, dur) });
       } else place(it, ex, popIn, grewFrom, bounce);

@@ -263,12 +263,32 @@ function townhouseGeometry(b, { shut }) {
 }
 
 // ---------- High-rise (era 2): podium, glass bands, setback roof ----------
+// Not every tower is the same height: each spot gets a fixed roll, so about one
+// in four is a tall tower and about one in ten a supertall, and towers near the
+// middle of the city stand a little taller, giving the skyline a peak.
+function spotRoll(x, y) {
+  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+export function towerFloors(b) {
+  const r = spotRoll(b.x, b.y);
+  const extra = r < 0.1 ? 11 + Math.round(r * 50) : r < 0.32 ? 4 + Math.round(r * 9) : 0;
+  const central = Math.max(0, Math.round((6 - Math.hypot(b.x, b.y)) * 0.7));
+  return b.floors * 2 + 4 + extra + central;
+}
+// How tall a building stands, for the camera to frame it.
+export function buildingHeight(b) {
+  if (b.era === 2) return 0.26 + 0.3 * towerFloors(b) + 0.4;
+  if (b.era === 1) return 0.3 * (b.floors + 1) + 0.5;
+  return b.floors * FLOOR_H + (b.feature ? 0.4 : 0) + 0.3;
+}
 function highRiseGeometry(b, { shut }) {
-  const slim = b.style === 'tower' || b.style === 'garden';
-  const w = slim ? 0.62 : 0.76;
-  const d = slim ? 0.62 : 0.72;
+  const floors = towerFloors(b);
+  const supertall = floors >= 18;
+  const slim = supertall || b.style === 'tower' || b.style === 'garden';
+  const w = supertall ? 0.58 : slim ? 0.62 : 0.76;
+  const d = supertall ? 0.58 : slim ? 0.62 : 0.72;
   const fh = 0.3;
-  const floors = b.floors * 2 + 4;
   const wall = wallColor(b, shut).lerp(new THREE.Color('#ffffff'), 0.12);
   const body = [];
   const glow = [];
@@ -291,7 +311,11 @@ function highRiseGeometry(b, { shut }) {
   // setback crown
   body.push(part(rbox(w * 0.7, 0.22, d * 0.7, 0.04), wall.clone().multiplyScalar(0.92), mat4(0, top + 0.11, 0)));
   body.push(part(rbox(w * 0.4, 0.12, d * 0.4, 0.03), '#b9b2a6', mat4(0, top + 0.28, 0)));
-  if (b.feature) {
+  if (supertall) {
+    // a slender spire with a beacon on the very top
+    body.push(part(cyl(0.014, 0.045, 1.1, 6), '#a9a6a1', mat4(0, top + 0.89, 0)));
+    body.push(part(sphere(0.04, 8, 6), '#ff7a5c', mat4(0, top + 1.46, 0)));
+  } else if (b.feature) {
     body.push(part(cyl(0.012, 0.03, 0.7, 6), '#8d8a86', mat4(0, top + 0.69, 0)));
     body.push(part(sphere(0.035, 8, 6), '#ff7a5c', mat4(0, top + 1.05, 0)));
   }
